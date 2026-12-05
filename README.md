@@ -1,2 +1,55 @@
-# t1name: Build Tank Savasi APK23on:4  workflow_dispatch:5    inputs:6      drive_file_id:7        description: 'Google Drive dosya kimligi (ZIP paylasim baglantisindaki ID)'8        required: true9        type: string1011permissions:12  contents: read1314jobs:15  build:16    runs-on: ubuntu-latest17    steps:18      - name: Checkout workflow repository19        uses: actions/checkout@v42021      - name: Set up Java22        uses: actions/setup-java@v423        with:24          distribution: temurin25          java-version: '17'2627      - name: Download Android project from Google Drive28        env:29          DRIVE_FILE_ID: ${{ inputs.drive_file_id }}30        run: |31          python -m pip install --quiet gdown32          gdown "https://drive.google.com/uc?id=${DRIVE_FILE_ID}" --output project.zip33          unzip -q project.zip -d source3435      - name: Set up Android SDK36        uses: android-actions/setup-android@v33738      - name: Install Android SDK packages39        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'4041      - name: Set up Gradle42        uses: gradle/actions/setup-gradle@v443        with:44          gradle-version: '8.9'4546      - name: Build installable debug APK47        working-directory: source/TankSavasiAndroid48        run: gradle --no-daemon assembleDebug4950      - name: Upload APK artifact51        uses: actions/upload-artifact@v452        with:53          name: Tank-Savasi-Android-APK54          path: source/TankSavasiAndroid/app/build/outputs/apk/debug/app-debug.apk55          if-no-files-found: error56
-ank-savasi-apk-builder
+name: Build Tank Savasi APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      drive_file_id:
+        description: 'Google Drive dosya kimligi (ZIP paylasim baglantisindaki ID)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout workflow repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download Android project from Google Drive
+        env:
+          DRIVE_FILE_ID: ${{ inputs.drive_file_id }}
+        run: |
+          python -m pip install --quiet gdown
+          gdown "https://drive.google.com/uc?id=${DRIVE_FILE_ID}" --output project.zip
+          unzip -q project.zip -d source
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build installable debug APK
+        working-directory: source/TankSavasiAndroid
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tank-Savasi-Android-APK
+          path: source/TankSavasiAndroid/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
