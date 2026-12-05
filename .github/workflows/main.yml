@@ -39,4 +39,5 @@ jobs:
         with:
           name: Tank-Savasi-Android-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          run: yes | sdkmanager --licenses
           if-no-files-found: error
