@@ -12,7 +12,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Zip dosyasini ac ve proje yapisini kur
+      - name: Zip dosyasini ac ve proje yapisini kur 
         run: |
           ZIP=$(ls *.zip | head -n 1)
           unzip -q "$ZIP" -d unpacked
@@ -46,4 +46,4 @@ jobs:
         with:
           name: Tank-Savasi-Android-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name:Depoya Yeni .glb dosyası eklendiğinde oyuna dahil et.         if-no-files-found: error
