@@ -46,4 +46,4 @@ jobs:
         with:
           name: Tank-Savasi-Android-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-      - name:Depoya Yeni .glb dosyası eklendiğinde oyuna dahil et.         if-no-files-found: error
+      - name: Depoya Yeni .glb dosyası eklendiğinde oyuna dahil et.         if-no-files-found: error
