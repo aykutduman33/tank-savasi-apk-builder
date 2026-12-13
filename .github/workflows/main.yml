@@ -23,9 +23,8 @@ jobs:
             rm -rf unpacked
           fi
           mkdir -p app/src/main/assets/models
-          cp 3d-metal-tanker-truck.glb 3d-white-tanker-truck.glb leopard_2_a6.glb \
-            mountain_forest_low_poly.glb pixellabs-fantasy-treehouse-5030.glb \
-            app/src/main/assets/models/
+          find . -maxdepth 1 -type f -name '*.glb' \
+            -exec cp {} app/src/main/assets/models/ \;
 
       - name: Set up Java 17
         uses: actions/setup-java@v4

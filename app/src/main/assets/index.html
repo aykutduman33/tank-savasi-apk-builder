@@ -760,7 +760,7 @@ function buildMap2(){
     }
     for(let k=0;k<3;k++){
       const tx=cx+(Math.random()-0.5)*120, tz=cz+(Math.random()-0.5)*120;
-      const tr=makeTree(); tr.scale.setScalar(1.1); tr.position.set(tx,mapH2(tx,tz),tz); scene.add(tr);
+      const tr=makeMap2Tree(); tr.position.set(tx,mapH2(tx,tz),tz); tr.rotation.y=Math.random()*Math.PI*2; scene.add(tr);
       registerProp(tr,tx,tz,11,11,'tree',30);
     }
   });
@@ -1299,6 +1299,13 @@ function templateFromMesh(mesh,targetWidth,targetHeight){
   result.add(copy); result.scale.setScalar(scale);
   return result;
 }
+let map2TreeTemplates=[];
+function makeMap2Tree(){
+  if(!map2TreeTemplates.length) return makeTree();
+  const model=map2TreeTemplates[(Math.random()*map2TreeTemplates.length)|0].clone(true);
+  model.userData.isMap2TreeModel=true;
+  return model;
+}
 function swapPropMesh(oldMesh,newMesh){
   if(!oldMesh) return;
   const parent=oldMesh.parent;
@@ -1318,6 +1325,18 @@ function addMap1Only(obj){
   if(MAP===1) scene.add(obj); else MAP1_SAVED.push(obj);
 }
 const envLoader=new THREE.GLTFLoader();
+[
+  'araxhs-low-poly-5992.glb',
+  'araxhs-low-poly-6023.glb',
+  'araxhs-low-poly-6026.glb',
+  'araxhs-low-poly-6037.glb'
+].forEach(filename=>{
+  envLoader.load('file:///android_asset/models/'+filename,gltf=>{
+    const tree=normalizeModel(gltf.scene.clone(true),22,44);
+    tree.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+    map2TreeTemplates.push(tree);
+  },undefined,e=>console.error(filename+' Harita 2 ağacı yüklenemedi',e));
+});
 envLoader.load('file:///android_asset/models/tree_low_poly_lowpoly.glb',gltf=>{
   const templates=[];
   gltf.scene.updateMatrixWorld(true);
