@@ -21,6 +21,15 @@ Bu depo, Tank Savaşı 3D oyununu Android WebView uygulaması olarak paketleyen 
 - Java tarafında yalnızca WebView kapsayıcısı ve Android entegrasyonunu güncelle; oyun mantığını gereksiz yere Java'ya taşımaktan kaçın.
 - Kullanıcı Türkçe konuşuyorsa açıklamalar, commit mesajları ve dokümantasyon kısa ve doğal Türkçe olabilir.
 
+## Mobil performans
+
+- Proje düşük donanımlı mobil cihazları hedefler; oyun kodunu 60 FPS hedefini gözeterek optimize et.
+- Kare başına çalışan kodda gereksiz nesne üretimi, bellek tahsisi, DOM sorgusu ve pahalı hesaplamalardan kaçın; sık kullanılan referansları önceden alıp sakla.
+- Sık oluşturulup yok edilen oyun nesneleri için Object Pool kullan; havuz yaşam döngüsünü ve nesnelerin yeniden kullanımdaki durum temizliğini doğru yönet.
+- Mesafe yalnızca eşik karşılaştırması için kullanılıyorsa `Vector3.Distance` yerine `sqrMagnitude` ve karesi alınmış eşik kullan. Gerçek mesafe değeri gerektiğinde normal mesafe hesabı uygundur.
+- Bu depo Unity değil, Android WebView içinde çalışan bir web oyunudur. Unity kodu eklenmedikçe Unity'ye özgü API'ler kullanma; aynı performans ilkelerini JavaScript oyun döngüsüne uygula.
+- Unity kodu eklenmesi gerekirse `Update()` içinde `GetComponent` veya `Find` çağırma; bileşen ve nesne referanslarını önceden önbelleğe al.
+
 ## Kod değişiklikleri
 
 - Mevcut Android namespace ve uygulama kimliğini (`com.ad33.tanksavasi`) koru.
