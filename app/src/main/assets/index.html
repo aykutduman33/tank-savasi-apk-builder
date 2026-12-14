@@ -446,6 +446,31 @@ makeLake(100,S+110,50);
 
 // Yeni tank modeli: yüklenen Ra'am Segol MBT GLB modeli
 let tankTemplate=null;
+function createTrackTexture(){
+  const width=128, height=256, data=new Uint8Array(width*height*4);
+  const linkPitch=32;
+  for(let y=0;y<height;y++){
+    const linkEdge=y%linkPitch<3 || y%linkPitch>=linkPitch-3;
+    for(let x=0;x<width;x++){
+      const u=x/width;
+      const gray=(u>0.14&&u<0.44)||(u>0.56&&u<0.86);
+      let shade=gray?105:24;
+      if(linkEdge) shade=gray?148:48;
+      if((u>0.43&&u<0.57)||(u<0.045)||(u>0.955)) shade=linkEdge?48:12;
+      const i=(y*width+x)*4;
+      data[i]=shade; data[i+1]=shade; data[i+2]=shade; data[i+3]=255;
+    }
+  }
+  const texture=new THREE.DataTexture(data,width,height,THREE.RGBAFormat);
+  texture.wrapT=THREE.RepeatWrapping;
+  texture.magFilter=THREE.NearestFilter;
+  texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;
+  texture.encoding=THREE.sRGBEncoding;
+  texture.needsUpdate=true;
+  return texture;
+}
+const trackPatternTexture=createTrackTexture();
 function makeTank(hullColor,turretColor,barrels,camo=false){
   if(!tankTemplate) return new THREE.Group();
   const g=tankTemplate.clone(true);
@@ -472,7 +497,7 @@ function makeTank(hullColor,turretColor,barrels,camo=false){
     const trackHalfWidth=Math.abs(center.x);
     const addTrackMap=m=>{
       if(!isTrackBelt || !m.map) return;
-      m.map=m.map.clone();
+      m.map=trackPatternTexture.clone();
       m.map.wrapT=THREE.RepeatWrapping;
       m.map.needsUpdate=true;
       trackMaps.push({map:m.map,side:trackSide,length:trackLength,halfWidth:trackHalfWidth});
@@ -964,7 +989,7 @@ function mouseAimTurret(){
   const want=Math.atan2(-dx,-dz);             // ileri yön (-sinθ, -cosθ)
   const rel=wrap(want-player.heading);
   const tp=playerMesh.userData.turretPivot;
-  tp.rotation.y+=clamp(wrap(rel-tp.rotation.y),-0.06,0.06);
+  tp.rotation.y+=clamp(wrap(rel-tp.rotation.y),-0.09,0.09);
   return true;
 }
 function toggleCtrl(){
@@ -1059,7 +1084,7 @@ function update(now=performance.now()){
   const targetSpeed=(th>0?138:(th<0?-78:0))*SF;
   const engineForce=(targetSpeed-forwardSpeed)*playerBody.mass*2.4;
   playerBody.applyForce(new CANNON.Vec3(forwardX*engineForce,0,forwardZ*engineForce));
-  playerBody.angularVelocity.y+=((-st*SF*1.15)-playerBody.angularVelocity.y)*Math.min(1,dt*5);
+  playerBody.angularVelocity.y+=((-st*SF*1.725)-playerBody.angularVelocity.y)*Math.min(1,dt*5);
   physicsWorld.step(1/60,dt,3);
   const nextX=playerBody.position.x, nextZ=playerBody.position.z;
   moveBy(nextX-player.x,nextZ-player.z);
@@ -1080,12 +1105,12 @@ function update(now=performance.now()){
     // ölü bölge (0.12) + ikinci derece eğri: küçük itmeler hassas, tam itme hızlı
     const dzv=Math.abs(rs.x)<0.12?0:Math.sign(rs.x)*((Math.abs(rs.x)-0.12)/0.88);
     const aimIn=Math.sign(dzv)*dzv*dzv;
-    turretV+=(aimIn*0.0062-turretV)*0.3;   // hız yumuşatma: titreme olmaz
+    turretV+=(aimIn*0.0093-turretV)*0.3;   // hız yumuşatma: titreme olmaz
     tp.rotation.y=wrap(tp.rotation.y-turretV);
   } else if(!aimedByMouse){
     turretV*=0.7;
     const turretRight=keys.turretRight||keys.e||keys.E, turretLeft=keys.turretLeft||keys.q||keys.Q;
-    tp.rotation.y=wrap(tp.rotation.y+((turretLeft?1:0)-(turretRight?1:0))*0.035);
+    tp.rotation.y=wrap(tp.rotation.y+((turretLeft?1:0)-(turretRight?1:0))*0.0525);
   }
 
   // gövde taretin yönüne yetişir (nişan açısı ve kamera değişmez)
