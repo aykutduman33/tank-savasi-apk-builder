@@ -24,6 +24,7 @@ Bu depo, Tank Savaşı 3D oyununu Android WebView uygulaması olarak paketleyen 
 ## Mobil performans
 
 - Proje düşük donanımlı mobil cihazları hedefler; oyun kodunu 60 FPS hedefini gözeterek optimize et.
+- Performans iyileştirme hedefiyle yapılan değişikliklerde 60 FPS hedefini koru ve görsel kaliteyle performans arasında dengeli bir denge kur; belirgin FPS artışı sağlayan ve görseli kabul edilebilir düzeyde tutan optimizasyonları tercih et.
 - Kare başına çalışan kodda gereksiz nesne üretimi, bellek tahsisi, DOM sorgusu ve pahalı hesaplamalardan kaçın; sık kullanılan referansları önceden alıp sakla.
 - Sık oluşturulup yok edilen oyun nesneleri için Object Pool kullan; havuz yaşam döngüsünü ve nesnelerin yeniden kullanımdaki durum temizliğini doğru yönet.
 - Mesafe yalnızca eşik karşılaştırması için kullanılıyorsa `Vector3.Distance` yerine `sqrMagnitude` ve karesi alınmış eşik kullan. Gerçek mesafe değeri gerektiğinde normal mesafe hesabı uygundur.
@@ -55,7 +56,7 @@ Bu depo, Tank Savaşı 3D oyununu Android WebView uygulaması olarak paketleyen 
 - Uygun ortamda en küçük doğrulama komutu: `gradle --no-daemon assembleDebug`
 - GitHub Actions akışı Java 17 kurar, Android SDK 35 ve Build Tools 35.0.0 yükler.
 - Başarılı derleme çıktısı `app/build/outputs/apk/debug/app-debug.apk` dosyasıdır.
-- WebView içeriğini veya modelleri değiştirdiğinde, değişikliklerin APK içinde doğru yola çıktığını doğrula.
+- WebView içeriğini veya modelleri değiştirdiğinde, değişliklerin APK içinde doğru yola çıktığını doğrula.
 - Değişiklikler build'i etkiliyorsa önce hedef dosyaya ve derleme akışına odaklanan testler veya derleme doğrulaması yap.
 
 ## Değişiklik kapsamı
