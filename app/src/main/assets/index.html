@@ -81,8 +81,10 @@
     <div class="stickWrap"><div class="controlLabel">TARET SAĞ / SOL</div><div class="stick" id="stickR"><div class="knob"></div></div></div>
   </div>
 </div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-<script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script type="module">
+import * as CANNON from 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 const W=innerWidth, H=innerHeight;
 const renderer=new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
 renderer.setSize(W,H); renderer.setPixelRatio(Math.min(devicePixelRatio||1,2.5));
@@ -173,6 +175,34 @@ function groundY(x,z){
   const r=12;
   return Math.max(terrainH(x-r,z-r),terrainH(x+r,z-r),terrainH(x-r,z+r),terrainH(x+r,z+r))+0.5;
 }
+
+const physicsWorld=new CANNON.World({gravity:new CANNON.Vec3(0,-98,0)});
+physicsWorld.broadphase=new CANNON.SAPBroadphase(physicsWorld);
+physicsWorld.allowSleep=true;
+physicsWorld.defaultContactMaterial.friction=0.65;
+physicsWorld.defaultContactMaterial.restitution=0.02;
+let playerBody=null;
+let lastPhysicsAt=0;
+
+function resetPlayerBody(){
+  if(playerBody) physicsWorld.removeBody(playerBody);
+  playerBody=new CANNON.Body({
+    mass:1400,
+    shape:new CANNON.Box(new CANNON.Vec3(10,5,14)),
+    position:new CANNON.Vec3(player.x,groundY(player.x,player.z)+6,player.z),
+    linearDamping:0.72,
+    angularDamping:0.88
+  });
+  playerBody.angularFactor.set(0,1,0);
+  playerBody.allowSleep=false;
+  playerBody.quaternion.setFromAxisAngle(new CANNON.Vec3(0,1,0),player.heading);
+  physicsWorld.addBody(playerBody);
+}
+
+function removePhysicsBody(body){
+  if(body) physicsWorld.removeBody(body);
+}
+
 const TSIZE=2*(HALF+360), TSEG=160;
 const tGeo=new THREE.PlaneGeometry(TSIZE,TSIZE,TSEG,TSEG); tGeo.rotateX(-Math.PI/2);
 const tPos=tGeo.attributes.position, tCols=[], tc=new THREE.Color(), roadCol=new THREE.Color(0x2a2d2a), grassCol=new THREE.Color(0x2f5a2a);
@@ -621,7 +651,16 @@ function spawnBullet(x,z,vz,friendly,vx=0,kind=0){
   const by=terrainH(x,z)+8;
   m.position.set(x,by,z); m.rotation.y=Math.atan2(vx,vz); scene.add(m);
   if(friendly){ const tr=new THREE.Mesh(trailGeo,trailMat); tr.position.z=-12; m.add(tr); }
-  (friendly?bullets:eBullets).push({mesh:m,x,z,y:by,vx,vz,dead:false,dmg:kind===1?3:10});
+  const body=new CANNON.Body({
+    mass:kind===1?0.035:0.12,
+    shape:new CANNON.Sphere(kind===1?0.7:1.2),
+    position:new CANNON.Vec3(x,by,z),
+    linearDamping:0
+  });
+  body.collisionResponse=false;
+  body.velocity.set(vx*60,0,vz*60);
+  physicsWorld.addBody(body);
+  (friendly?bullets:eBullets).push({mesh:m,body,x,z,y:by,vx,vz,dead:false,dmg:kind===1?3:10});
 }
 
 function createMuzzleFlash(x,y,z,ang=0){
@@ -797,6 +836,7 @@ function switchToMap2(){
   obstacles=[]; props=[];
   MAP=2; buildMap2();
   player.x=0; player.z=430; player.tx=0; player.tz=4; player.moving=false; moveQueue=[];
+  if(player) resetPlayerBody();
 }
 function switchToMap1(){
   MAP2_OBJECTS.forEach(o=>{ scene.remove(o); disposeObj(o); });
@@ -805,6 +845,7 @@ function switchToMap1(){
   MAP=1; obstacles=MAP1_OBS; props=MAP1_PROPS;
   MAP1_SAVED.forEach(o=>scene.add(o));
   player.x=0; player.z=-10; player.tx=0; player.tz=0; player.moving=false; moveQueue=[];
+  if(player) resetPlayerBody();
 }
 
 // Oyuncu: ileri/geri tuşu basışı bir blok hareket ettirir (gövdenin baktığı cadde yönünde)
@@ -868,7 +909,7 @@ function moveKeysTank(){
   const U=keys.ArrowUp||keys.w||keys.W||keys.KeyW, D=keys.ArrowDown||keys.s||keys.S||keys.KeyS;
   return {x:(R?1:0)-(L?1:0), y:(U?1:0)-(D?1:0)};
 }
-let tankSp=0, tankW=0; let turretV=0; // taret hızı (yumuşatılmış) // gerçek hız (birim/kare) ve dönüş hızı (rad/kare)
+let turretV=0; // taret hızı (yumuşatılmış)
 function moveKeys(){
   const R=keys.ArrowRight||keys.d||keys.D, L=keys.ArrowLeft||keys.a||keys.A;
   const U=keys.ArrowUp||keys.w||keys.W, D=keys.ArrowDown||keys.s||keys.S;
@@ -974,7 +1015,7 @@ function moveBy(vx,vz){
   const LIM=worldLimit(); player.x=clamp(player.x,-LIM,LIM); player.z=clamp(player.z,-LIM,LIM);
   player.tx=Math.round(player.x/CELL); player.tz=Math.round(player.z/CELL);
 }
-function update(){
+function update(now=performance.now()){
   updateMuzzleFlashes();
   updateExplosions();
   updateClouds();
@@ -983,19 +1024,32 @@ function update(){
   updateProps();
   if(!running) return;
 
-  // Gerçek tank sürüşü: sol joystick - Y: gaz, X: direksiyon (paletler farklı hızda döner)
-  // World of Tanks düzeni: W/S gaz (basılı tutulunca tam gaz), A/D gövde dönüşü (durunca yerinde dönebilir)
+  const dt=lastPhysicsAt?clamp((now-lastPhysicsAt)/1000,0,0.05):1/60;
+  lastPhysicsAt=now;
   const sk = stickL.on ? {x:stickL.x, y:stickL.y} : moveKeysTank();
   const TH=0.3;
-  const th = sk.y>TH?1:(sk.y<-TH?-1:0);   // ileri tam gaz, geri tam gaz (geri daha yavaş)
-  const st = sk.x>TH?1:(sk.x<-TH?-1:0);   // +1 sağ, -1 sol
-  const SF=stickL.on?0.25:1; // joystick hassasiyeti yarıya daha indirildi: hız ve dönüş de aynı oranda
-  const vt = (th>0?2.4:(th<0?-1.4:0))*SF;
-  tankSp += clamp(vt-tankSp,-0.04,0.05);   // WoT'taki gibi gaz kesilince tank yavaşça durur
-  tankW  += clamp(-st*0.028*SF-tankW,-0.004,0.004);
-  player.heading+=tankW;
-  if(Math.abs(tankSp)>0.001) moveBy(-Math.sin(player.heading)*tankSp, -Math.cos(player.heading)*tankSp);
-  const fwd=tankSp/2.4, turnN=tankW/0.03;
+  const th=sk.y>TH?1:(sk.y<-TH?-1:0);
+  const st=sk.x>TH?1:(sk.x<-TH?-1:0);
+  const SF=stickL.on?0.25:1;
+  if(!playerBody) resetPlayerBody();
+  const forwardX=-Math.sin(player.heading), forwardZ=-Math.cos(player.heading);
+  const forwardSpeed=playerBody.velocity.x*forwardX+playerBody.velocity.z*forwardZ;
+  const targetSpeed=(th>0?138:(th<0?-78:0))*SF;
+  const engineForce=(targetSpeed-forwardSpeed)*playerBody.mass*2.4;
+  playerBody.applyForce(new CANNON.Vec3(forwardX*engineForce,0,forwardZ*engineForce));
+  playerBody.angularVelocity.y+=((-st*SF*1.15)-playerBody.angularVelocity.y)*Math.min(1,dt*5);
+  physicsWorld.step(1/60,dt,3);
+  const nextX=playerBody.position.x, nextZ=playerBody.position.z;
+  moveBy(nextX-player.x,nextZ-player.z);
+  if(Math.abs(player.x-nextX)>0.001) playerBody.velocity.x=0;
+  if(Math.abs(player.z-nextZ)>0.001) playerBody.velocity.z=0;
+  playerBody.position.set(player.x,groundY(player.x,player.z)+6,player.z);
+  playerBody.velocity.y=0;
+  player.heading=Math.atan2(
+    2*(playerBody.quaternion.w*playerBody.quaternion.y+playerBody.quaternion.x*playerBody.quaternion.z),
+    1-2*(playerBody.quaternion.y*playerBody.quaternion.y+playerBody.quaternion.z*playerBody.quaternion.z)
+  );
+  const fwd=forwardSpeed/138, turnN=playerBody.angularVelocity.y/1.15;
 
   const tp=playerMesh.userData.turretPivot;
   // Fare modu: taret imlecin gösterdiği noktaya döner
@@ -1056,8 +1110,14 @@ function update(){
 
   enemies.forEach(updateEnemy);
 
-  bullets.forEach(b=>{ b.x+=b.vx; b.z+=b.vz; b.mesh.position.set(b.x,b.y,b.z); if(b.y<terrainH(b.x,b.z)+1){ b.dead=true; createExplosion(b.x,b.y,b.z,0.5); } { const ho=obstacles.find(o=>Math.abs(b.x-o.x)<o.hw && Math.abs(b.z-o.z)<o.hd); if(ho){ b.dead=true; damageProp(ho,b.dmg||10,b.vx*0.15,b.vz*0.15); createExplosion(b.x,8,b.z,0.5); } } });
-  eBullets.forEach(b=>{ b.x+=b.vx; b.z+=b.vz; b.mesh.position.set(b.x,b.y,b.z); if(b.y<terrainH(b.x,b.z)+1){ b.dead=true; createExplosion(b.x,b.y,b.z,0.5); } { const ho=obstacles.find(o=>Math.abs(b.x-o.x)<o.hw && Math.abs(b.z-o.z)<o.hd); if(ho){ b.dead=true; damageProp(ho,b.dmg||10,b.vx*0.15,b.vz*0.15); createExplosion(b.x,8,b.z,0.5); } } });
+  [...bullets,...eBullets].forEach(b=>{
+    b.x=b.body.position.x; b.y=b.body.position.y; b.z=b.body.position.z;
+    b.vx=b.body.velocity.x/60; b.vz=b.body.velocity.z/60;
+    b.mesh.position.set(b.x,b.y,b.z);
+    if(b.y<terrainH(b.x,b.z)+1){ b.dead=true; createExplosion(b.x,b.y,b.z,0.5); }
+    const ho=obstacles.find(o=>Math.abs(b.x-o.x)<o.hw && Math.abs(b.z-o.z)<o.hd);
+    if(ho){ b.dead=true; damageProp(ho,b.dmg||10,b.vx*0.15,b.vz*0.15); createExplosion(b.x,8,b.z,0.5); }
+  });
 
   // çarpışmalar
   bullets.forEach(b=>{
@@ -1073,8 +1133,8 @@ function update(){
     if(Math.abs(e.x-player.x)<e.w/2+6 && Math.abs(e.z-player.z)<e.d/2+8) player.hp-=0.6;
   });
 
-  bullets=bullets.filter(b=>{ const keep=!b.dead&&Math.abs(b.x)<HALF+300&&Math.abs(b.z)<HALF+300; if(!keep) scene.remove(b.mesh); return keep; });
-  eBullets=eBullets.filter(b=>{ const keep=!b.dead&&Math.abs(b.x)<HALF+300&&Math.abs(b.z)<HALF+300; if(!keep) scene.remove(b.mesh); return keep; });
+  bullets=bullets.filter(b=>{ const keep=!b.dead&&Math.abs(b.x)<HALF+300&&Math.abs(b.z)<HALF+300; if(!keep){scene.remove(b.mesh);removePhysicsBody(b.body);} return keep; });
+  eBullets=eBullets.filter(b=>{ const keep=!b.dead&&Math.abs(b.x)<HALF+300&&Math.abs(b.z)<HALF+300; if(!keep){scene.remove(b.mesh);removePhysicsBody(b.body);} return keep; });
   enemies=enemies.filter(e=>{
     const keep=e.hp>0;
     if(!keep){ score+=e.type==='tank'?30:15; createExplosion(e.x,e.type==='tank'?10:8,e.z,e.type==='tank'?1.6:1.1); scene.remove(e.mesh); disposeObj(e.mesh); }
@@ -1105,7 +1165,7 @@ function camOccluded(cx,cy,cz,tx,ty,tz){
 }
 let lastRenderAt=0;
 function loop(now=0){
-  update();
+  update(now||performance.now());
   if(player){
     const a=playerMesh.rotation.y+playerMesh.userData.turretPivot.rotation.y;
     const fx=-Math.sin(a), fz=-Math.cos(a);
@@ -1145,7 +1205,7 @@ function loop(now=0){
 }
 
 function clearDynamic(){
-  [...bullets,...eBullets].forEach(b=>scene.remove(b.mesh));
+  [...bullets,...eBullets].forEach(b=>{scene.remove(b.mesh);removePhysicsBody(b.body);});
   muzzleFlashes.forEach(f=>scene.remove(f.mesh)); muzzleFlashes=[];
   explosions.forEach(ex=>{ scene.remove(ex.g); disposeObj(ex.g); }); explosions=[];
   enemies.forEach(e=>{ scene.remove(e.mesh); disposeObj(e.mesh); });
@@ -1160,6 +1220,8 @@ function reset(){
   score=0; wave=1; waveEnemiesLeft=5; spawnTimer=0; lastShot=0; mainReload=0;
   if(playerMesh){ playerMesh.userData.turretPivot.rotation.y=0; playerMesh.rotation.y=0; }
   rebuildPlayer();
+  resetPlayerBody();
+  lastPhysicsAt=0;
   updateHUD();
 }
 function showOverlay(title,sub){

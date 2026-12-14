@@ -8,5 +8,5 @@ Teknik bilgiler:
 - Uygulama yatay ekran ve tam ekran acilir.
 - WebView donanim hizlandirmasi aciktir.
 - Oyun dosyasi uygulamanin icine gomuludur.
-- Three.js ve GLTFLoader CDN uzerinden yuklendigi icin oyun acilisinda internet gerekir.
+- Three.js, GLTFLoader ve Cannon-es fizik motoru CDN uzerinden yuklendigi icin oyun acilisinda internet gerekir.
 - Debug APK, Android telefona dogrudan kurulabilir. Play Store icin release imzalama ayrica yapilmalidir.
