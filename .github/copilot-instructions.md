@@ -30,6 +30,16 @@ Bu depo, Tank Savaşı 3D oyununu Android WebView uygulaması olarak paketleyen 
 - Bu depo Unity değil, Android WebView içinde çalışan bir web oyunudur. Unity kodu eklenmedikçe Unity'ye özgü API'ler kullanma; aynı performans ilkelerini JavaScript oyun döngüsüne uygula.
 - Unity kodu eklenmesi gerekirse `Update()` içinde `GetComponent` veya `Find` çağırma; bileşen ve nesne referanslarını önceden önbelleğe al.
 
+### Doku, ışık ve model optimizasyonu
+
+- Doku çözünürlüğünü hedef cihazlara göre düşür; üç boyutlu sahnede görüntü kalitesini bozmayan en küçük çözünürlüğü seç.
+- Android için ASTC veya ETC2 sıkıştırma formatlarını tercih et; Unity'de platforma göre sıkıştırma ayarlarını kalite ve desteklenme açısından doğrula.
+- GLB/GLTF veya Three.js dokularında gereksiz alpha kanalı, aşırı boyutlu PNG/JPEG ve tekrar kullanılan gereksiz dokulardan kaçın.
+- Statik nesnelerde gerçek zamanlı ışık yerine Baked aydınlatma kullan; hareket etmeyen ışıkları Unity Lightmap Baking veya WebGL/Three.js sahnesinde ön hesaplanmış aydınlatma yöntemleriyle optimize et.
+- Gereksiz gölgeleri kapat veya yalnızca kritik nesnelere sınırla; mobil cihazlarda gölge haritası boyutu ve gölge geçirmezlik mesafelerini azalt.
+- Yüksek poligonlu modelleri sadeleştirilmiş mesh'lerle değiştir; görünmez veya uzak nesnelere gereksiz geometrik ayrıntı ekleme.
+- Doğru çalıştırma öncelikli olsa da performans değişikliğinde görsel kalite, dosya boyutu, bellek kullanımı ve ilk yükleme süresini ölç.
+
 ## Kod değişiklikleri
 
 - Mevcut Android namespace ve uygulama kimliğini (`com.ad33.tanksavasi`) koru.
