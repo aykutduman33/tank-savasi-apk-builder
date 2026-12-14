@@ -103,16 +103,18 @@ const _reticlePoint=new THREE.Vector3();
 const scene=new THREE.Scene();
 // Gökyuzü: üstte mavi, ufukta açık renk (gradyan)
 scene.background=new THREE.Color(0xbfe3ff);
-const skyGeo=new THREE.SphereGeometry(1800,24,16);
+const skyGeo=new THREE.SphereGeometry(880,24,16);
 const skyCols=[], skyPos=skyGeo.attributes.position, skyTop=new THREE.Color(0x3a7bd5), skyHor=new THREE.Color(0xbfe3ff), skyC=new THREE.Color();
 for(let i=0;i<skyPos.count;i++){
-  const t=Math.max(0,Math.min(1,skyPos.getY(i)/1800));
+  const t=Math.max(0,Math.min(1,skyPos.getY(i)/880));
   skyC.copy(skyHor).lerp(skyTop,Math.pow(t,0.6)); skyCols.push(skyC.r,skyC.g,skyC.b);
 }
 skyGeo.setAttribute('color',new THREE.Float32BufferAttribute(skyCols,3));
-scene.add(new THREE.Mesh(skyGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false})));
-scene.fog=new THREE.Fog(0xbfe3ff,320,1800);
-const camera=new THREE.PerspectiveCamera(55,W/H,1,2000);
+const skyMesh=new THREE.Mesh(skyGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false}));
+skyMesh.frustumCulled=false;
+scene.add(skyMesh);
+scene.fog=new THREE.Fog(0xbfe3ff,320,850);
+const camera=new THREE.PerspectiveCamera(55,W/H,1,900);
 window.addEventListener('resize',()=>{ const w=innerWidth,h=innerHeight; renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix(); });
 
 scene.add(new THREE.HemisphereLight(0xffffff,0x4a5a3a,1.5));
@@ -889,7 +891,7 @@ function mouseAimTurret(){
   const want=Math.atan2(-dx,-dz);             // ileri yön (-sinθ, -cosθ)
   const rel=wrap(want-player.heading);
   const tp=playerMesh.userData.turretPivot;
-  tp.rotation.y+=clamp(wrap(rel-tp.rotation.y),-0.09,0.09);
+  tp.rotation.y+=clamp(wrap(rel-tp.rotation.y),-0.18,0.18);
   return true;
 }
 function toggleCtrl(){
@@ -989,10 +991,10 @@ function update(now=performance.now()){
   if(!playerBody) resetPlayerBody();
   const forwardX=-Math.sin(player.heading), forwardZ=-Math.cos(player.heading);
   const forwardSpeed=playerBody.velocity.x*forwardX+playerBody.velocity.z*forwardZ;
-  const targetSpeed=(th>0?138:(th<0?-78:0))*SF;
+  const targetSpeed=(th>0?276:(th<0?-156:0))*SF;
   const engineForce=(targetSpeed-forwardSpeed)*playerBody.mass*2.4;
   playerBody.applyForce(new CANNON.Vec3(forwardX*engineForce,0,forwardZ*engineForce));
-  playerBody.angularVelocity.y+=((-st*SF*1.725)-playerBody.angularVelocity.y)*Math.min(1,dt*5);
+  playerBody.angularVelocity.y+=((-st*SF*3.45)-playerBody.angularVelocity.y)*Math.min(1,dt*5);
   physicsWorld.step(1/60,dt,3);
   const nextX=playerBody.position.x, nextZ=playerBody.position.z;
   moveBy(nextX-player.x,nextZ-player.z);
@@ -1013,12 +1015,12 @@ function update(now=performance.now()){
     // ölü bölge (0.12) + ikinci derece eğri: küçük itmeler hassas, tam itme hızlı
     const dzv=Math.abs(rs.x)<0.12?0:Math.sign(rs.x)*((Math.abs(rs.x)-0.12)/0.88);
     const aimIn=Math.sign(dzv)*dzv*dzv;
-    turretV+=(aimIn*0.0093-turretV)*0.3;   // hız yumuşatma: titreme olmaz
+    turretV+=(aimIn*0.0186-turretV)*0.3;   // hız yumuşatma: titreme olmaz
     tp.rotation.y=wrap(tp.rotation.y-turretV);
   } else if(!aimedByMouse){
     turretV*=0.7;
     const turretRight=keys.turretRight||keys.e||keys.E, turretLeft=keys.turretLeft||keys.q||keys.Q;
-    tp.rotation.y=wrap(tp.rotation.y+((turretLeft?1:0)-(turretRight?1:0))*0.0525);
+    tp.rotation.y=wrap(tp.rotation.y+((turretLeft?1:0)-(turretRight?1:0))*0.105);
   }
 
   // gövde taretin yönüne yetişir (nişan açısı ve kamera değişmez)
@@ -1144,6 +1146,7 @@ function loop(now=0){
     if(_reticlePoint.z<1){ rc.style.left=((_reticlePoint.x+1)/2*innerWidth)+'px'; rc.style.top=((1-_reticlePoint.y)/2*innerHeight)+'px'; rc.style.display='block'; }
     else rc.style.display='none';
   }
+  skyMesh.position.copy(camera.position);
   if(!lastRenderAt || now-lastRenderAt>=33){
     renderer.render(scene,camera);
     lastRenderAt=now;
@@ -1271,17 +1274,18 @@ function buildTankRoot(source,noFlip=false){
     if(mesh.material.length===1) mesh.material=mesh.material[0];
     if(/^track_(left|right)$/i.test(meshName)){
       const side=/left/i.test(meshName)?'left':'right';
-      const beltWidth=b.getSize(new THREE.Vector3()).x;
-      const wheelWidth=wheelBounds[side].getSize(new THREE.Vector3()).x;
-      if(beltWidth>0 && wheelWidth>beltWidth){
-        const fit=wheelWidth*1.02/beltWidth;
-        const beltCenter=mesh.geometry.boundingBox?.getCenter(new THREE.Vector3());
-        if(beltCenter){
-          mesh.geometry=mesh.geometry.clone();
-          mesh.geometry.translate(-beltCenter.x,0,0);
-          mesh.geometry.scale(fit,1,1);
-          mesh.geometry.translate(beltCenter.x,0,0);
-        }
+      const wheels=wheelBounds[side];
+      mesh.geometry.computeBoundingBox();
+      const beltBounds=b, beltSize=beltBounds.getSize(new THREE.Vector3());
+      const wheelSize=wheels.getSize(new THREE.Vector3());
+      if(!wheels.isEmpty() && beltSize.x>0 && beltSize.y>0 && beltSize.z>0 &&
+        wheelSize.x>0 && wheelSize.y>0 && wheelSize.z>0){
+        const beltCenter=mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
+        const wheelCenter=mesh.worldToLocal(wheels.getCenter(new THREE.Vector3()));
+        mesh.geometry=mesh.geometry.clone();
+        mesh.geometry.translate(-beltCenter.x,-beltCenter.y,-beltCenter.z);
+        mesh.geometry.scale(wheelSize.x*1.02/beltSize.x,wheelSize.y*1.02/beltSize.y,wheelSize.z*1.02/beltSize.z);
+        mesh.geometry.translate(wheelCenter.x,wheelCenter.y,wheelCenter.z);
       }
     }
     if(/^wheel_(left|right)_/i.test(meshName)){
