@@ -1,0 +1,12 @@
+Leopard 1 - Oyuncu Tankı
+========================
+Dosya: leopard1_oyuncu.glb (20 MB, GLB 2.0, 76 mesh, 7 doku)
+
+Oyunda kullanım:
+- Bu oyunda oyuncu tankı installTankModel(gltf) ile kurulur ve buildTankRoot(gltf.scene, false) çağrılır.
+  Yani model, oyun içinde 180° döndürülerek kullanılır; kaynak modelin ön yönü +z'dir.
+- Düğüm adları: wheel_left_*, wheel_right_*, hull_suspension_* (gövde/palet bağlantıları) ve taret/namlu parçaları.
+- Oyun içi ölçek bu modelin boyutuna göre (yaklaşık 8.3 birim uzunluk) ayarlanmalıdır.
+
+Oluşturulma: Yüklenen Leopard1_Tanki_v9_hareket_heykelli HTML dosyasındaki E_LEOPARD1_GZ
+gömülü verisinin gzip açılmış hali.
