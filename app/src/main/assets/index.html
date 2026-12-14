@@ -42,6 +42,7 @@
   #wrap{position:fixed;inset:0;display:block;padding:0;gap:0;height:auto;}
   #stage{position:absolute;inset:0;border:0;border-radius:0;}
   #stage canvas{display:block;}
+  #perfStats{position:absolute;top:6px;left:8px;z-index:7;padding:4px 7px;border-radius:5px;background:rgba(0,0,0,.58);color:#c8d6c3;font:10px/1.35 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre;pointer-events:none;}
   #hud{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:6;background:rgba(0,0,0,.4);padding:4px 12px;border-radius:8px;font-size:13px;white-space:nowrap;}
   #msg{display:none;}
   #camBtn{position:absolute;top:46px;right:10px;z-index:6;}
@@ -64,6 +65,7 @@
     <span>⏱ <b id="reload">Hazır</b></span>
   </div>
   <div id="stage">
+    <div id="perfStats">FPS -- | Calls -- | Tri --</div>
     <div id="aimReticle"><i></i><b></b><em></em><strong></strong></div>
     <div id="overlay">
       <h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2>
@@ -91,6 +93,12 @@ renderer.setSize(W,H); renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5))
 // Mobil cihazlarda GPU yükünü azaltmak için gerçek zamanlı gölgeler kapalı.
 renderer.shadowMap.enabled=false;
 document.getElementById('stage').prepend(renderer.domElement);
+const perfStats=document.getElementById('perfStats');
+const aimReticle=document.getElementById('aimReticle');
+const perfStatsWindow={startedAt:performance.now(),frames:0};
+const _worldUp=new THREE.Vector3(0,1,0);
+const _cameraTarget=new THREE.Vector3();
+const _reticlePoint=new THREE.Vector3();
 
 const scene=new THREE.Scene();
 // Gökyuzü: üstte mavi, ufukta açık renk (gradyan)
@@ -111,7 +119,7 @@ scene.add(new THREE.HemisphereLight(0xffffff,0x4a5a3a,1.5));
 scene.add(new THREE.AmbientLight(0xffffff,0.45));
 const sun=new THREE.DirectionalLight(0xfff4e0,1.35);
 sun.position.set(240,420,-300); sun.castShadow=false;
-sun.shadow.mapSize.set(2048,2048);
+sun.shadow.mapSize.set(1024,1024);
 Object.assign(sun.shadow.camera,{left:-760,right:760,top:760,bottom:-760,far:1000});
 scene.add(sun);
 
@@ -970,7 +978,7 @@ function moveKeys(){
 let ctrlMode='stick';            // 'stick' (joystick) veya 'mouse' (klavye + fare)
 let mouseNDC=null, aimedByMouse=false;
 window.addEventListener('pointermove',e=>{ mouseNDC={x:e.clientX/innerWidth*2-1, y:-(e.clientY/innerHeight*2-1)}; });
-const _ray=new THREE.Raycaster(), _pt=new THREE.Vector3(), _pl=new THREE.Plane(), _ndc=new THREE.Vector2();
+const _ray=new THREE.Raycaster(), _pt=new THREE.Vector3(), _pl=new THREE.Plane(_worldUp), _ndc=new THREE.Vector2();
 // Fare imleci zemindeki noktayı gösterir; taret o noktaya doğru döner (sol tık ateş)
 const _aimCam=new THREE.PerspectiveCamera(55,1,1,900);
 function mouseAimTurret(){
@@ -982,7 +990,7 @@ function mouseAimTurret(){
   _aimCam.lookAt(player.x+hx*60,0,player.z+hz*60);
   _aimCam.updateMatrixWorld(true);
   _ray.setFromCamera(_ndc,_aimCam);
-  _pl.set(new THREE.Vector3(0,1,0), -(playerMesh.position.y+4));
+  _pl.set(_worldUp, -(playerMesh.position.y+4));
   if(!_ray.ray.intersectPlane(_pl,_pt)) return false;
   const dx=_pt.x-player.x, dz=_pt.z-player.z;
   if(Math.hypot(dx,dz)<1) return false;
@@ -1061,6 +1069,14 @@ function moveBy(vx,vz){
   if(hz){ damageProp(hz,1.2,0,vz*0.5); } else if(!enemyAt(player.x,nz,null)) player.z=nz;
   const LIM=worldLimit(); player.x=clamp(player.x,-LIM,LIM); player.z=clamp(player.z,-LIM,LIM);
   player.tx=Math.round(player.x/CELL); player.tz=Math.round(player.z/CELL);
+}
+function updateBullet(b){
+  b.x=b.body.position.x; b.y=b.body.position.y; b.z=b.body.position.z;
+  b.vx=b.body.velocity.x/60; b.vz=b.body.velocity.z/60;
+  b.mesh.position.set(b.x,b.y,b.z);
+  if(b.y<terrainH(b.x,b.z)+1){ b.dead=true; createExplosion(b.x,b.y,b.z,0.5); }
+  const ho=obstacles.find(o=>Math.abs(b.x-o.x)<o.hw && Math.abs(b.z-o.z)<o.hd);
+  if(ho){ b.dead=true; damageProp(ho,b.dmg||10,b.vx*0.15,b.vz*0.15); createExplosion(b.x,8,b.z,0.5); }
 }
 function update(now=performance.now()){
   updateMuzzleFlashes();
@@ -1155,14 +1171,8 @@ function update(now=performance.now()){
 
   enemies.forEach(updateEnemy);
 
-  [...bullets,...eBullets].forEach(b=>{
-    b.x=b.body.position.x; b.y=b.body.position.y; b.z=b.body.position.z;
-    b.vx=b.body.velocity.x/60; b.vz=b.body.velocity.z/60;
-    b.mesh.position.set(b.x,b.y,b.z);
-    if(b.y<terrainH(b.x,b.z)+1){ b.dead=true; createExplosion(b.x,b.y,b.z,0.5); }
-    const ho=obstacles.find(o=>Math.abs(b.x-o.x)<o.hw && Math.abs(b.z-o.z)<o.hd);
-    if(ho){ b.dead=true; damageProp(ho,b.dmg||10,b.vx*0.15,b.vz*0.15); createExplosion(b.x,8,b.z,0.5); }
-  });
+  bullets.forEach(updateBullet);
+  eBullets.forEach(updateBullet);
 
   // çarpışmalar
   bullets.forEach(b=>{
@@ -1210,7 +1220,8 @@ function camOccluded(cx,cy,cz,tx,ty,tz){
 }
 let lastRenderAt=0;
 function loop(now=0){
-  update(now||performance.now());
+  now=now||performance.now();
+  update(now);
   if(player){
     const a=playerMesh.rotation.y+playerMesh.userData.turretPivot.rotation.y;
     const fx=-Math.sin(a), fz=-Math.cos(a);
@@ -1218,9 +1229,9 @@ function loop(now=0){
       playerMesh.visible=true;
       // Nişancı kamerası: taretin dönme ekseninin üstünde; bakış yönü = atış yönü (nişangah ile aynı)
       playerMesh.updateMatrixWorld(true);
-      const pv=new THREE.Vector3(); playerMesh.userData.turretPivot.getWorldPosition(pv);
-      camera.position.set(pv.x,pv.y+3.0,pv.z);
-      camera.lookAt(pv.x+fx*220,pv.y+3.0,pv.z+fz*220);
+      playerMesh.userData.turretPivot.getWorldPosition(_cameraTarget);
+      camera.position.set(_cameraTarget.x,_cameraTarget.y+3.0,_cameraTarget.z);
+      camera.lookAt(_cameraTarget.x+fx*220,_cameraTarget.y+3.0,_cameraTarget.z+fz*220);
     } else {
       playerMesh.visible=true;
       // Kamera taretle birlikte döner (gövde + taret açısı); önü kapanan nesne varsa tanka yaklaşır
@@ -1237,14 +1248,23 @@ function loop(now=0){
   if(player){
     // nişangah: taretin (gerçek atış yönünün) ekrandaki karşılığı
     const aimA=playerMesh.rotation.y+playerMesh.userData.turretPivot.rotation.y;
-    const ap=new THREE.Vector3(player.x-Math.sin(aimA)*220, playerMesh.position.y+7.2, player.z-Math.cos(aimA)*220).project(camera);
-    const rc=document.getElementById('aimReticle');
-    if(ap.z<1){ rc.style.left=((ap.x+1)/2*innerWidth)+'px'; rc.style.top=((1-ap.y)/2*innerHeight)+'px'; rc.style.display='block'; }
+    _reticlePoint.set(player.x-Math.sin(aimA)*220, playerMesh.position.y+7.2, player.z-Math.cos(aimA)*220).project(camera);
+    const rc=aimReticle;
+    if(_reticlePoint.z<1){ rc.style.left=((_reticlePoint.x+1)/2*innerWidth)+'px'; rc.style.top=((1-_reticlePoint.y)/2*innerHeight)+'px'; rc.style.display='block'; }
     else rc.style.display='none';
   }
   if(!lastRenderAt || now-lastRenderAt>=33){
     renderer.render(scene,camera);
     lastRenderAt=now;
+    perfStatsWindow.frames++;
+    const elapsed=now-perfStatsWindow.startedAt;
+    if(elapsed>=500){
+      const fps=Math.round(perfStatsWindow.frames*1000/elapsed);
+      const info=renderer.info.render;
+      perfStats.textContent=`FPS ${fps} | Calls ${info.calls} | Tri ${(info.triangles/1000).toFixed(1)}k | DPR ${renderer.getPixelRatio()} | Shadows OFF`;
+      perfStatsWindow.frames=0;
+      perfStatsWindow.startedAt=now;
+    }
   }
   requestAnimationFrame(loop);
 }
