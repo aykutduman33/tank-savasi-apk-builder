@@ -89,13 +89,17 @@
 import * as CANNON from 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 const W=innerWidth, H=innerHeight;
 const renderer=new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
-renderer.setSize(W,H); renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
+const maxRenderDpr=Math.min(devicePixelRatio||1,1.25);
+const minRenderDpr=Math.min(maxRenderDpr,0.65);
+let renderDpr=Math.min(maxRenderDpr,1);
+renderer.setSize(W,H); renderer.setPixelRatio(renderDpr);
 // Mobil cihazlarda GPU yükünü azaltmak için gerçek zamanlı gölgeler kapalı.
 renderer.shadowMap.enabled=false;
 document.getElementById('stage').prepend(renderer.domElement);
 const perfStats=document.getElementById('perfStats');
 const aimReticle=document.getElementById('aimReticle');
 const perfStatsWindow={startedAt:performance.now(),frames:0};
+let fastPerfSamples=0;
 const _worldUp=new THREE.Vector3(0,1,0);
 const _cameraTarget=new THREE.Vector3();
 const _reticlePoint=new THREE.Vector3();
@@ -234,158 +238,78 @@ for(let i=-N;i<=N;i++){
   }
 }
 
-const treePlaceholders=[];
-let treeTemplates=[];
-function makeTree(){
-  if(treeTemplates.length){
-    const model=treeTemplates[(Math.random()*treeTemplates.length)|0].clone(true);
-    model.userData.isNewTreeModel=true;
-    treePlaceholders.push(model);
-    return model;
-  }
-  const g=new THREE.Group();
-  treePlaceholders.push(g);
-  const t=new THREE.Mesh(new THREE.CylinderGeometry(2,2.5,14,6),mat(0x5a3d22)); t.position.y=7; t.castShadow=true; g.add(t);
-  [[0,24,0,11,0x2f6a2c],[-5,20,3,8,0x3d7636],[5,27,-2,7,0x2f6a2c]].forEach(([x,y,z,r,c])=>{
-    const f=new THREE.Mesh(new THREE.IcosahedronGeometry(r,1),mat(c)); f.position.set(x,y,z); f.castShadow=true; g.add(f);
-  });
-  return g;
-}
 for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
-  const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL, r=Math.random();
-  if(r<0.7){
-    scene.add(box(BS-4,0.3,BS-4,0x2f6a2c,cx,0.15,cz));
-    [[-8,-8],[8,8]].forEach(([ox,oz])=>{ const t=makeTree(); t.position.set(cx+ox,terrainH(cx+ox,cz+oz),cz+oz); scene.add(t); registerProp(t,cx+ox,cz+oz,4,4,'tree',30); });
-  } else if(r<0.85){
-    scene.add(box(BS-4,0.3,BS-4,0x2f6a2c,cx,0.15,cz));
-    [[-8,-8],[8,8]].forEach(([ox,oz])=>{ const t=makeTree(); t.position.set(cx+ox,terrainH(cx+ox,cz+oz),cz+oz); scene.add(t); registerProp(t,cx+ox,cz+oz,4,4,'tree',30); });
-  } else {
-    scene.add(box(BS-4,0.3,BS-4,0x5a5f58,cx,0.15,cz));
-  }
+  const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
+  const color=Math.random()<0.85?0x2f6a2c:0x5a5f58;
+  scene.add(box(BS-4,0.3,BS-4,color,cx,0.15,cz));
 }
 
-// ---- Sokak detayları: kaldırım, lamba, park halindeki araçlar, pencere ve kapılar ----
+// ---- Sokak lambaları ----
 // Kaldırımlar (yolun iki yanında açık gri şeritler)
 for(let i=-N;i<=N;i++){
   [-1,1].forEach(sg=>{
   });
 }
-const carColors=[0xb83b30,0x2f5fa0,0xe8e8e8,0x2e7d4f,0xd9a520,0x333a44];
-function lbox(w,h,d,c,x,y,z){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c)); m.position.set(x,y,z); m.castShadow=true; return m; }
-function makeCar(color){
-  const g=new THREE.Group();
-  const geo=new THREE.CylinderGeometry(1,1,17,12); geo.rotateX(Math.PI/2);
-  const body=new THREE.Mesh(geo,mat(color)); body.scale.set(4.5,2,1); body.position.y=4; body.castShadow=true; g.add(body);
-  const glass=new THREE.MeshStandardMaterial({color:0x9fd3ff,roughness:0.2,metalness:0.1});
-  const cabin=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),glass); cabin.scale.set(3.6,1.6,4.2); cabin.position.set(0,7.2,-1); cabin.castShadow=true; g.add(cabin);
-  g.add(lbox(8.4,1.4,1.2,0x222222,0,2.2,8.6)); g.add(lbox(8.4,1.4,1.2,0x222222,0,2.2,-8.6));
-  [-3,3].forEach(x=>{
-    const hl=new THREE.Mesh(new THREE.SphereGeometry(0.9,8,6),new THREE.MeshBasicMaterial({color:0xfff6c0})); hl.position.set(x,4.2,8.5); g.add(hl);
-    const tl=new THREE.Mesh(new THREE.SphereGeometry(0.8,8,6),new THREE.MeshBasicMaterial({color:0xcc2222})); tl.position.set(x,4.2,-8.5); g.add(tl);
-  });
-  g.add(lbox(0.8,1.8,0.8,0x222222,5.2,6.2,2)); g.add(lbox(0.8,1.8,0.8,0x222222,-5.2,6.2,2));
-  const wg=new THREE.CylinderGeometry(1.8,1.8,1.6,8); wg.rotateZ(Math.PI/2);
-  const hub=new THREE.CylinderGeometry(0.9,0.9,1.7,8); hub.rotateZ(Math.PI/2);
-  const wm=mat(0x1a1a1a), hm=mat(0xb8bcc0);
-  [[-4.4,-5.5],[4.4,-5.5],[-4.4,5.5],[4.4,5.5]].forEach(([x,z])=>{
-    const w=new THREE.Mesh(wg,wm); w.position.set(x,1.8,z); g.add(w);
-    const h=new THREE.Mesh(hub,hm); h.position.set(x,1.8,z); g.add(h);
-  });
-  return g;
+const lampPoleGeometry=new THREE.CylinderGeometry(0.6,0.7,22,6);
+const lampHeadGeometry=new THREE.SphereGeometry(1.8,10,6,0,Math.PI*2,0,Math.PI/2);
+const lampPoleMaterial=mat(0x44484a), lampHeadMaterial=new THREE.MeshBasicMaterial({color:0xffe9a0});
+const lampCount=(2*N+1)*N;
+const lampPoles=new THREE.InstancedMesh(lampPoleGeometry,lampPoleMaterial,lampCount);
+const lampHeads=new THREE.InstancedMesh(lampHeadGeometry,lampHeadMaterial,lampCount);
+lampPoles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+lampHeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const _lampWhite=new THREE.Color(1,1,1);
+for(let i=0;i<lampCount;i++){
+  lampPoles.setColorAt(i,_lampWhite);
+  lampHeads.setColorAt(i,_lampWhite);
+}
+scene.add(lampPoles,lampHeads);
+const _lampMatrix=new THREE.Matrix4();
+const _lampPartMatrix=new THREE.Matrix4();
+const _lampPoleOffset=new THREE.Matrix4().makeTranslation(0,11,0);
+const _lampHeadOffset=new THREE.Matrix4().makeTranslation(0,21.5,0);
+const _hiddenLampMatrix=new THREE.Matrix4().makeScale(0,0,0);
+let nextLampIndex=0;
+function updateLampInstance(p){
+  if(p.lampIndex===undefined) return;
+  p.mesh.updateMatrix();
+  _lampMatrix.copy(p.mesh.matrix);
+  _lampPartMatrix.multiplyMatrices(_lampMatrix,_lampPoleOffset);
+  lampPoles.setMatrixAt(p.lampIndex,_lampPartMatrix);
+  _lampPartMatrix.multiplyMatrices(_lampMatrix,_lampHeadOffset);
+  lampHeads.setMatrixAt(p.lampIndex,_lampPartMatrix);
+  lampPoles.instanceMatrix.needsUpdate=true;
+  lampHeads.instanceMatrix.needsUpdate=true;
+}
+function hideLampInstance(p){
+  if(p.lampIndex===undefined) return;
+  lampPoles.setMatrixAt(p.lampIndex,_hiddenLampMatrix);
+  lampHeads.setMatrixAt(p.lampIndex,_hiddenLampMatrix);
+  lampPoles.instanceMatrix.needsUpdate=true;
+  lampHeads.instanceMatrix.needsUpdate=true;
 }
 function makeLamp(){
   const g=new THREE.Group();
-  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.7,22,6),mat(0x44484a)); pole.position.y=11; pole.castShadow=true; g.add(pole);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(1.8,10,6,0,Math.PI*2,0,Math.PI/2),new THREE.MeshBasicMaterial({color:0xffe9a0})); head.position.set(0,21.5,0); g.add(head);
+  const pole=new THREE.Mesh(lampPoleGeometry,lampPoleMaterial); pole.position.y=11; pole.castShadow=true; g.add(pole);
+  const head=new THREE.Mesh(lampHeadGeometry,lampHeadMaterial); head.position.set(0,21.5,0); g.add(head);
+  g.userData.sharedLamp=true;
   return g;
 }
 for(let i=-N;i<=N;i++) for(let j=-N;j<N;j++){
-  // dikey cadde: araç ve lamba
+  // Dikey cadde lambaları
   const mz=(j+0.5)*CELL;
-  if(Math.random()<0.3){
-    const sd=Math.random()<0.5?-14:14, z=mz+(Math.random()-0.5)*30;
-    const c=makeCar(carColors[(Math.random()*carColors.length)|0]); c.position.set(i*CELL+sd,footY(i*CELL+sd,z,8),z); scene.add(c);
-    registerProp(c,i*CELL+sd,z,4.5,8.5,'car',6);
-  }
-  if((i+j)%2===0){ const l=makeLamp(); l.position.set(i*CELL+23,footY(i*CELL+23,mz,2),mz); scene.add(l); registerProp(l,i*CELL+23,mz,1.5,1.5,'lamp',20); }
-  // yatay cadde: araç ve lamba
+  if((i+j)%2===0){ const l=new THREE.Group(); l.position.set(i*CELL+23,footY(i*CELL+23,mz,2),mz); const p=registerProp(l,i*CELL+23,mz,1.5,1.5,20); p.lampIndex=nextLampIndex++; updateLampInstance(p); }
+  // Yatay cadde lambaları
   const mx=(j+0.5)*CELL;
-  if(Math.random()<0.3){
-    const sd=Math.random()<0.5?-14:14, x=mx+(Math.random()-0.5)*30;
-    const c=makeCar(carColors[(Math.random()*carColors.length)|0]); c.rotation.y=Math.PI/2; c.position.set(x,footY(x,i*CELL+sd,8),i*CELL+sd); scene.add(c);
-    registerProp(c,x,i*CELL+sd,8.5,4.5,'car',6);
-  }
-  if((i+j)%2===1){ const l=makeLamp(); l.position.set(mx,footY(mx,i*CELL+23,2),i*CELL+23); scene.add(l); registerProp(l,mx,i*CELL+23,1.5,1.5,'lamp',20); }
+  if((i+j)%2===1){ const l=new THREE.Group(); l.position.set(mx,footY(mx,i*CELL+23,2),i*CELL+23); const p=registerProp(l,mx,i*CELL+23,1.5,1.5,20); p.lampIndex=nextLampIndex++; updateLampInstance(p); }
 }
+lampPoles.instanceColor.needsUpdate=true;
+lampHeads.instanceColor.needsUpdate=true;
+lampPoles.instanceMatrix.needsUpdate=true;
+lampHeads.instanceMatrix.needsUpdate=true;
 
-// Doğal sınır: şehri saran sırt (kahverengi kayalık dağlar, ağaçlar ve kayalar)
-const brownDark=new THREE.Color(0x3f2e1f), brownLight=new THREE.Color(0x8a6d4a);
-let rockTemplates=[];
-const allRockGroups=[];
-function applyRockModel(group){
-  if(!rockTemplates.length || !group || group.userData.usingNewRockModel) return;
-  // Eski geçici kaya geometrisini kaldır; yeni GLB modelini paylaşılmış geometriyle klonla.
-  while(group.children.length){
-    const child=group.children[0];
-    group.remove(child);
-    child.traverse(o=>{if(o.geometry)o.geometry.dispose();});
-  }
-  const chosen=rockTemplates[(Math.random()*rockTemplates.length)|0];
-  const clone=chosen.root.clone(true);
-  const target=group.userData.rockTargetSize || new THREE.Vector3(20,12,20);
-  const scale=Math.min(target.x/chosen.size.x,target.y/chosen.size.y,target.z/chosen.size.z);
-  clone.scale.setScalar(scale);
-  clone.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
-  group.add(clone);
-  group.userData.usingNewRockModel=true;
-}
-function makeRockyMesh(r,h){
-  const group=new THREE.Group();
-  group.userData.rockTargetSize=new THREE.Vector3(r*2,h,r*2);
-  // GLB dosyası yüklenene kadar geçici kaya görünür; yüklendiğinde otomatik değiştirilir.
-  const geo=new THREE.IcosahedronGeometry(r,1);
-  const pos=geo.attributes.position;
-  for(let i=0;i<pos.count;i++) pos.setY(i,pos.getY(i)*(h/r));
-  geo.computeVertexNormals();
-  const fallback=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x75634d,flatShading:true,roughness:0.95}));
-  fallback.castShadow=true; fallback.receiveShadow=true;
-  group.add(fallback);
-  allRockGroups.push(group);
-  if(rockTemplates.length) applyRockModel(group);
-  return group;
-}
-// Sırt: haritanın dört kenarı boyunca sıkı yerleştirilmiş, üst üste binen dağlar (boşluk yok)
-const S=HALF+230;
-const sides=[[1,0],[-1,0],[0,1],[0,-1]];
-sides.forEach(([ux,uz])=>{
-  for(let t=-S;t<=S;t+=40){
-    const d=S+Math.random()*10;
-    const cx=ux*d-uz*t, cz=uz*d+ux*t;
-    const r=34+Math.random()*22, h=r*(1.1+Math.random()*0.5);
-    const g=new THREE.Group();
-    const m=makeRockyMesh(r,h); m.position.y=-r*0.35; m.castShadow=true; m.receiveShadow=true; g.add(m);
-    g.position.set(cx,0,cz); g.rotation.y=Math.random()*Math.PI;
-    scene.add(g);
-    obstacles.push({x:cx,z:cz,hw:r*0.9,hd:r*0.9});
-    if(Math.random()<0.75){
-      const tr=makeTree(); tr.scale.setScalar(1.1+Math.random()*0.4);
-      tr.position.set(cx-ux*r*0.5+(Math.random()-0.5)*8,0,cz-uz*r*0.5+(Math.random()-0.5)*8);
-      tr.position.y=terrainH(tr.position.x,tr.position.z); scene.add(tr); registerProp(tr,tr.position.x,tr.position.z,4,4,'tree',30);
-    }
-  }
-});
-// Sırt dibine kayalar (şehir sınırının dışında kalır)
-for(let k=0;k<60;k++){
-  const [ux,uz]=sides[k%4];
-  const t=(Math.random()*2-1)*S, d=S-30-Math.random()*25;
-  const rr=5+Math.random()*10, rh=4+Math.random()*7;
-  const rock=makeRockyMesh(rr,rh);
-  const rx=ux*d-uz*t, rz=uz*d+ux*t;
-  rock.position.set(rx,4,rz); rock.rotation.y=Math.random()*Math.PI*2;
-  scene.add(rock);
-  obstacles.push({x:rx,z:rz,hw:rr*1.1,hd:rr*1.1,h:rh+5});
-}
 // Göller: merkezi mavi, kenarı yeşil (karışım merkezden uzaklığa göre)
+const S=HALF+230;
 function makeLake(x,z,R){
   const geo=new THREE.CircleGeometry(R,28);
   const p=geo.attributes.position, cols=[], c=new THREE.Color();
@@ -398,22 +322,6 @@ function makeLake(x,z,R){
   geo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
   const lake=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.2,metalness:0.2}));
   lake.rotation.x=-Math.PI/2; lake.position.set(x,0.15,z); scene.add(lake);
-}
-// Arazi: şehir dışında dağ kümeleri ve ağaçlar (savaş alanının parçası, engel olarak çalışır)
-for(let k=0;k<26;k++){
-  let x,z,tries=0;
-  do{ x=(Math.random()*2-1)*(HALF+200); z=(Math.random()*2-1)*(HALF+200); tries++; }
-  while(Math.max(Math.abs(x),Math.abs(z))<HALF+70 && tries<20);
-  const r=13+Math.random()*16, h=r*(0.65+Math.random()*0.55);
-  const grp=new THREE.Group();
-  const m=makeRockyMesh(r,h); m.position.y=-r*0.35; m.castShadow=false; grp.add(m);
-  grp.position.set(x,terrainH(x,z),z); scene.add(grp);
-  obstacles.push({x,z,hw:r*1.05,hd:r*1.05,h:h});
-  if(Math.random()<0.6){
-    const tx=x+r*0.5, tz=z;
-    const tr=makeTree(); tr.scale.setScalar(1.1); tr.position.set(tx,terrainH(tx,tz),tz); scene.add(tr);
-    registerProp(tr,tx,tz,4,4,'tree',30);
-  }
 }
 makeLake(S+110,-250,45);
 makeLake(-S-110,200,40);
@@ -529,8 +437,6 @@ function makeSoldier(){
   g.userData.legs=legs;
   return g;
 }
-// Harita 1 nesneleri (ışık, gökyüzü ve bulutlar hariç)
-const MAP1_OBJECTS=scene.children.filter(o=>!(o.isLight||o===sunDisc||o===sunGlow||o.geometry===skyGeo||clouds.includes(o)));
 const bulletGeo=new THREE.BoxGeometry(3,3,10);
 const smallBulletGeo=new THREE.BoxGeometry(1.2,1.2,5);
 let weapon=0; // 0: ana top (yavaş, güçlü), 1: makineli (hızlı, hafif)
@@ -874,34 +780,46 @@ window.addEventListener('pointerup',e=>{ if(ctrlMode==='mouse' && e.button===0) 
 function enemyAt(x,z,self){ return enemies.some(o=>o!==self && Math.hypot(x-o.x,z-o.z)<18); }
 function hitObs(x,z){ return obstacles.find(o=>Math.abs(x-o.x)<o.hw+7 && Math.abs(z-o.z)<o.hd+7)||null; }
 function blocked(x,z){ return !!hitObs(x,z); }
-// Yıkılabilir nesneler: ağaç, lamba, araç (mermi ve çarpma ile zarar görür)
-function registerProp(mesh,x,z,hw,hd,kind,h){
-  const hp=kind==='car'?40:kind==='lamp'?25:30;
-  const p={mesh,x,z,kind,hp,max:hp,mass:kind==='car'?4:kind==='lamp'?1:20,vx:0,vz:0,wy:0};
+// Yıkılabilir sokak lambaları
+function registerProp(mesh,x,z,hw,hd,h){
+  const p={mesh,x,z,hp:25,max:25,mass:1,vx:0,vz:0,wy:0};
   props.push(p);
-  const treeRadius=kind==='tree'?11:0;
-  const ob={x,z,hw:Math.max(hw,treeRadius),hd:Math.max(hd,treeRadius),h:h||20,prop:p}; p.ob=ob; obstacles.push(ob);
+  const ob={x,z,hw,hd,h:h||20,prop:p}; p.ob=ob; obstacles.push(ob);
+  return p;
 }
 function damageProp(o,amt,dvx=0,dvz=0){
   const p=o.prop; if(!p) return;
   p.hp-=amt;
   if(p.hp<=0){ destroyProp(p,dvx,dvz); return; }
-  if(p.kind!=='tree'){ const m=p.mass||1; p.vx+=dvx/m; p.vz+=dvz/m; p.wy+=(dvz-dvx)*0.02/m; }
-  p.mesh.traverse(c=>{ if(c.material&&c.material.color) c.material.color.multiplyScalar(0.94); });
-  if(p.hp<p.max*0.5) p.mesh.rotation.z=p.kind==='car'?0:0.22;
+  const m=p.mass||1; p.vx+=dvx/m; p.vz+=dvz/m; p.wy+=(dvz-dvx)*0.02/m;
+  if(p.lampIndex!==undefined){
+    p.tint=(p.tint||1)*0.94;
+    const tint=new THREE.Color(p.tint,p.tint,p.tint);
+    lampPoles.setColorAt(p.lampIndex,tint); lampHeads.setColorAt(p.lampIndex,tint);
+    lampPoles.instanceColor.needsUpdate=true; lampHeads.instanceColor.needsUpdate=true;
+  } else p.mesh.traverse(c=>{ if(c.material&&c.material.color) c.material.color.multiplyScalar(0.94); });
+  if(p.hp<p.max*0.5) p.mesh.rotation.z=0.22;
+  updateLampInstance(p);
 }
 let debris=[];
 function destroyProp(p,dvx=0,dvz=0){
-  createExplosion(p.x,6,p.z,p.kind==='car'?0.9:0.5);
+  createExplosion(p.x,6,p.z,0.5);
   obstacles=obstacles.filter(o=>o.prop!==p);
   props=props.filter(q=>q!==p);
-  if(p.kind==='tree'){ scene.remove(p.mesh); disposeObj(p.mesh); return; }
+  if(p.lampIndex!==undefined){
+    hideLampInstance(p);
+    const lamp=makeLamp();
+    lamp.position.copy(p.mesh.position);
+    lamp.rotation.copy(p.mesh.rotation);
+    scene.add(lamp);
+    p.mesh=lamp;
+  }
   debris.push({m:p.mesh,vx:(p.vx||0)+dvx+(Math.random()-0.5)*2,vy:3+Math.random()*2,vz:(p.vz||0)+dvz+(Math.random()-0.5)*2,wx:(Math.random()-0.5)*0.2,wz:(Math.random()-0.5)*0.2,wy:p.wy||0,age:0});
 }
-// Sürüklenen araç ve lambalar: sürtünme ile yavaşlar, dönme momentiyle döner, engele çarpınca geri seker
+// Sürüklenen lambalar: sürtünme ile yavaşlar, dönme momentiyle döner
 function updateProps(){
   props.forEach(p=>{
-    if(p.kind==='tree'||!p.ob) return;
+    if(!p.ob) return;
     if(Math.abs(p.vx)<0.01 && Math.abs(p.vz)<0.01 && Math.abs(p.wy)<0.002) return;
     const nx=p.x+p.vx, nz=p.z+p.vz;
     const hit=obstacles.find(o=>o!==p.ob && !o.prop && Math.abs(nx-o.x)<o.hw+p.ob.hw && Math.abs(nz-o.z)<o.hd+p.ob.hd);
@@ -911,6 +829,7 @@ function updateProps(){
     p.ob.x=p.x; p.ob.z=p.z;
     p.mesh.position.set(p.x,footY(p.x,p.z,6),p.z);
     p.mesh.rotation.y+=p.wy;
+    updateLampInstance(p);
   });
 }
 function updateDebris(){
@@ -920,7 +839,7 @@ function updateDebris(){
     const floor=terrainH(d.m.position.x,d.m.position.z);
     if(d.m.position.y<floor){ d.m.position.y=floor; d.vy*=-0.3; d.vx*=0.7; d.vz*=0.7; d.wx*=0.6; d.wz*=0.6; }
     d.m.rotation.x+=d.wx; d.m.rotation.z+=d.wz; d.m.rotation.y+=d.wy||0;
-    if(d.age>240){ scene.remove(d.m); disposeObj(d.m); return false; }
+    if(d.age>240){ scene.remove(d.m); if(!d.m.userData.sharedLamp) disposeObj(d.m); return false; }
     return true;
   });
 }
@@ -1123,7 +1042,20 @@ function loop(now=0){
     if(elapsed>=500){
       const fps=Math.round(perfStatsWindow.frames*1000/elapsed);
       const info=renderer.info.render;
-      perfStats.textContent=`FPS ${fps} | Calls ${info.calls} | Tri ${(info.triangles/1000).toFixed(1)}k | DPR ${renderer.getPixelRatio()} | Shadows OFF`;
+      if(running && fps<22 && renderDpr>minRenderDpr){
+        renderDpr=Math.max(minRenderDpr,renderDpr-0.15);
+        renderer.setPixelRatio(renderDpr);
+        fastPerfSamples=0;
+      } else if(running && fps>=29 && renderDpr<maxRenderDpr){
+        if(++fastPerfSamples>=4){
+          renderDpr=Math.min(maxRenderDpr,renderDpr+0.05);
+          renderer.setPixelRatio(renderDpr);
+          fastPerfSamples=0;
+        }
+      } else {
+        fastPerfSamples=0;
+      }
+      perfStats.textContent=`FPS ${fps} | Calls ${info.calls} | Tri ${(info.triangles/1000).toFixed(1)}k | DPR ${renderer.getPixelRatio().toFixed(2)} | Shadows OFF`;
       perfStatsWindow.frames=0;
       perfStatsWindow.startedAt=now;
     }
@@ -1294,107 +1226,7 @@ function installTankModel(gltf){
   if(length>0) TS=26/length;
 }
 
-// Yeni çevre modelleri: GLB dosyaları Android assets/models klasöründen yüklenir.
-let treeTemplate=null, cliffTemplate=null;
-function normalizeModel(root, targetWidth, targetHeight){
-  root.updateMatrixWorld(true);
-  const b=new THREE.Box3().setFromObject(root);
-  const size=b.getSize(new THREE.Vector3()), center=b.getCenter(new THREE.Vector3());
-  const scale=Math.min(targetWidth/Math.max(size.x,size.z), targetHeight/Math.max(size.y,1));
-  root.position.set(-center.x*scale,-b.min.y*scale,-center.z*scale);
-  root.scale.setScalar(scale);
-  return root;
-}
-function templateFromMesh(mesh,targetWidth,targetHeight){
-  mesh.updateWorldMatrix(true,false);
-  const geo=mesh.geometry.clone();
-  geo.applyMatrix4(mesh.matrixWorld);
-  geo.computeBoundingBox();
-  const b=geo.boundingBox, size=b.getSize(new THREE.Vector3()), center=b.getCenter(new THREE.Vector3());
-  const scale=Math.min(targetWidth/Math.max(size.x,size.z),targetHeight/Math.max(size.y,1));
-  geo.translate(-center.x,-b.min.y,-center.z);
-  const material=Array.isArray(mesh.material)?mesh.material.map(m=>m.clone()):mesh.material.clone();
-  const result=new THREE.Group();
-  const copy=new THREE.Mesh(geo,material);
-  copy.castShadow=false; copy.receiveShadow=false;
-  result.add(copy); result.scale.setScalar(scale);
-  return result;
-}
-function swapPropMesh(oldMesh,newMesh){
-  if(!oldMesh) return;
-  const parent=oldMesh.parent;
-  const inMap1=MAP1_OBJECTS.includes(oldMesh);
-  if(!parent && !inMap1) return;
-  if(parent) parent.add(newMesh);
-  newMesh.position.copy(oldMesh.position);
-  newMesh.rotation.copy(oldMesh.rotation);
-  newMesh.scale.multiply(oldMesh.scale);
-  if(parent) parent.remove(oldMesh);
-  const i=MAP1_OBJECTS.indexOf(oldMesh); if(i>=0) MAP1_OBJECTS[i]=newMesh;
-  props.forEach(p=>{if(p.mesh===oldMesh)p.mesh=newMesh;});
-  obstacles.forEach(o=>{if(o.prop && o.prop.mesh===oldMesh)o.prop.mesh=newMesh;});
-}
-function addMap1Only(obj){
-  MAP1_OBJECTS.push(obj);
-  scene.add(obj);
-}
 const envLoader=new THREE.GLTFLoader();
-envLoader.load('file:///android_asset/models/tree_low_poly_lowpoly.glb',gltf=>{
-  const templates=[];
-  gltf.scene.updateMatrixWorld(true);
-  gltf.scene.traverse(o=>{if(o.isMesh && o.geometry) templates.push(templateFromMesh(o,20,32));});
-  if(!templates.length){console.error('Ağaç GLB içinde mesh bulunamadı');return;}
-  treeTemplates=templates;
-  treeTemplate=templates[0];
-  treePlaceholders.slice().forEach(old=>{
-    if(old.userData.isNewTreeModel || !old.parent) return;
-    const n=treeTemplates[(Math.random()*treeTemplates.length)|0].clone(true);
-    n.userData.isNewTreeModel=true;
-    swapPropMesh(old,n);
-  });
-},undefined,e=>{console.error('Ağaç modeli yüklenemedi',e); document.getElementById('msg').textContent='Ağaç modeli yüklenemedi: '+(e.message||e);});
-envLoader.load('file:///android_asset/models/pixellabs-rock-garden-low.glb',gltf=>{
-  // Use the Pixellabs rock for terrain rocks and the map-boundary rock formations.
-  rockTemplates=[];
-  gltf.scene.updateMatrixWorld(true);
-  gltf.scene.traverse(o=>{
-    if(!o.isMesh || !o.geometry) return;
-    const geo=o.geometry.clone();
-    geo.applyMatrix4(o.matrixWorld);
-    geo.computeBoundingBox();
-    const bb=geo.boundingBox, center=bb.getCenter(new THREE.Vector3());
-    const size=bb.getSize(new THREE.Vector3());
-    geo.translate(-center.x,-bb.min.y,-center.z);
-    const matClone=Array.isArray(o.material)?o.material.map(m=>m.clone()):o.material.clone();
-    const root=new THREE.Group();
-    const piece=new THREE.Mesh(geo,matClone);
-    piece.castShadow=true; piece.receiveShadow=true; root.add(piece);
-    rockTemplates.push({root,size});
-  });
-  if(rockTemplates.length){
-    const rock=rockTemplates[0];
-    const scale=Math.min(72/rock.size.x,46/rock.size.y,72/rock.size.z);
-    cliffTemplate=rock.root.clone(true);
-    cliffTemplate.scale.setScalar(scale);
-    cliffTemplate.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
-  }
-  allRockGroups.forEach(applyRockModel);
-  // Harita sınırındaki kayalık duvarlar da yeni modelden üretilir ve çarpışma alanına sahiptir.
-  const S=HALF+225, sides=[[1,0],[-1,0],[0,1],[0,-1]];
-  sides.forEach(([ux,uz])=>{
-    for(let t=-S;t<=S;t+=92){
-      const c=cliffTemplate.clone(true);
-      const x=ux*S-uz*t, z=uz*S+ux*t;
-      c.position.set(x,terrainH(x,z),z);
-      c.rotation.y=Math.atan2(-ux,-uz);
-      c.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
-      addMap1Only(c);
-      const wallObstacle={x,z,hw:43,hd:43,h:50};
-      obstacles.push(wallObstacle);
-    }
-  });
-},undefined,e=>{console.error('Pixellabs kaya modeli yüklenemedi',e); document.getElementById('msg').textContent='Pixellabs kaya modeli yüklenemedi: '+(e.message||e);});
-
 const loadingOverlay=document.getElementById('overlay');
 loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">3D Tank Yükleniyor</h2><p>Yeni tank modeli hazırlanıyor. Lütfen bekleyin…</p>';
 document.getElementById('msg').textContent='3D tank modeli yükleniyor…';
