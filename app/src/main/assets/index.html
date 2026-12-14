@@ -94,16 +94,17 @@ document.getElementById('stage').prepend(renderer.domElement);
 
 const scene=new THREE.Scene();
 // Gökyuzü: üstte mavi, ufukta açık renk (gradyan)
-const skyGeo=new THREE.SphereGeometry(1400,24,16);
+scene.background=new THREE.Color(0xbfe3ff);
+const skyGeo=new THREE.SphereGeometry(1800,24,16);
 const skyCols=[], skyPos=skyGeo.attributes.position, skyTop=new THREE.Color(0x3a7bd5), skyHor=new THREE.Color(0xbfe3ff), skyC=new THREE.Color();
 for(let i=0;i<skyPos.count;i++){
-  const t=Math.max(0,Math.min(1,skyPos.getY(i)/1400));
+  const t=Math.max(0,Math.min(1,skyPos.getY(i)/1800));
   skyC.copy(skyHor).lerp(skyTop,Math.pow(t,0.6)); skyCols.push(skyC.r,skyC.g,skyC.b);
 }
 skyGeo.setAttribute('color',new THREE.Float32BufferAttribute(skyCols,3));
 scene.add(new THREE.Mesh(skyGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false})));
-scene.fog=new THREE.Fog(0xbfe3ff,320,900);
-const camera=new THREE.PerspectiveCamera(55,W/H,1,900);
+scene.fog=new THREE.Fog(0xbfe3ff,320,1800);
+const camera=new THREE.PerspectiveCamera(55,W/H,1,2000);
 window.addEventListener('resize',()=>{ const w=innerWidth,h=innerHeight; renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix(); });
 
 scene.add(new THREE.HemisphereLight(0xffffff,0x4a5a3a,1.5));
