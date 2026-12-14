@@ -89,13 +89,17 @@
 import * as CANNON from 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 const W=innerWidth, H=innerHeight;
 const renderer=new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
-renderer.setSize(W,H); renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
+const maxRenderDpr=Math.min(devicePixelRatio||1,1.25);
+const minRenderDpr=Math.min(maxRenderDpr,0.65);
+let renderDpr=Math.min(maxRenderDpr,1);
+renderer.setSize(W,H); renderer.setPixelRatio(renderDpr);
 // Mobil cihazlarda GPU yükünü azaltmak için gerçek zamanlı gölgeler kapalı.
 renderer.shadowMap.enabled=false;
 document.getElementById('stage').prepend(renderer.domElement);
 const perfStats=document.getElementById('perfStats');
 const aimReticle=document.getElementById('aimReticle');
 const perfStatsWindow={startedAt:performance.now(),frames:0};
+let fastPerfSamples=0;
 const _worldUp=new THREE.Vector3(0,1,0);
 const _cameraTarget=new THREE.Vector3();
 const _reticlePoint=new THREE.Vector3();
@@ -246,20 +250,63 @@ for(let i=-N;i<=N;i++){
   [-1,1].forEach(sg=>{
   });
 }
+const lampPoleGeometry=new THREE.CylinderGeometry(0.6,0.7,22,6);
+const lampHeadGeometry=new THREE.SphereGeometry(1.8,10,6,0,Math.PI*2,0,Math.PI/2);
+const lampPoleMaterial=mat(0x44484a), lampHeadMaterial=new THREE.MeshBasicMaterial({color:0xffe9a0});
+const lampCount=(2*N+1)*N;
+const lampPoles=new THREE.InstancedMesh(lampPoleGeometry,lampPoleMaterial,lampCount);
+const lampHeads=new THREE.InstancedMesh(lampHeadGeometry,lampHeadMaterial,lampCount);
+lampPoles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+lampHeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const _lampWhite=new THREE.Color(1,1,1);
+for(let i=0;i<lampCount;i++){
+  lampPoles.setColorAt(i,_lampWhite);
+  lampHeads.setColorAt(i,_lampWhite);
+}
+scene.add(lampPoles,lampHeads);
+const _lampMatrix=new THREE.Matrix4();
+const _lampPartMatrix=new THREE.Matrix4();
+const _lampPoleOffset=new THREE.Matrix4().makeTranslation(0,11,0);
+const _lampHeadOffset=new THREE.Matrix4().makeTranslation(0,21.5,0);
+const _hiddenLampMatrix=new THREE.Matrix4().makeScale(0,0,0);
+let nextLampIndex=0;
+function updateLampInstance(p){
+  if(p.lampIndex===undefined) return;
+  p.mesh.updateMatrix();
+  _lampMatrix.copy(p.mesh.matrix);
+  _lampPartMatrix.multiplyMatrices(_lampMatrix,_lampPoleOffset);
+  lampPoles.setMatrixAt(p.lampIndex,_lampPartMatrix);
+  _lampPartMatrix.multiplyMatrices(_lampMatrix,_lampHeadOffset);
+  lampHeads.setMatrixAt(p.lampIndex,_lampPartMatrix);
+  lampPoles.instanceMatrix.needsUpdate=true;
+  lampHeads.instanceMatrix.needsUpdate=true;
+}
+function hideLampInstance(p){
+  if(p.lampIndex===undefined) return;
+  lampPoles.setMatrixAt(p.lampIndex,_hiddenLampMatrix);
+  lampHeads.setMatrixAt(p.lampIndex,_hiddenLampMatrix);
+  lampPoles.instanceMatrix.needsUpdate=true;
+  lampHeads.instanceMatrix.needsUpdate=true;
+}
 function makeLamp(){
   const g=new THREE.Group();
-  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.7,22,6),mat(0x44484a)); pole.position.y=11; pole.castShadow=true; g.add(pole);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(1.8,10,6,0,Math.PI*2,0,Math.PI/2),new THREE.MeshBasicMaterial({color:0xffe9a0})); head.position.set(0,21.5,0); g.add(head);
+  const pole=new THREE.Mesh(lampPoleGeometry,lampPoleMaterial); pole.position.y=11; pole.castShadow=true; g.add(pole);
+  const head=new THREE.Mesh(lampHeadGeometry,lampHeadMaterial); head.position.set(0,21.5,0); g.add(head);
+  g.userData.sharedLamp=true;
   return g;
 }
 for(let i=-N;i<=N;i++) for(let j=-N;j<N;j++){
   // Dikey cadde lambaları
   const mz=(j+0.5)*CELL;
-  if((i+j)%2===0){ const l=makeLamp(); l.position.set(i*CELL+23,footY(i*CELL+23,mz,2),mz); scene.add(l); registerProp(l,i*CELL+23,mz,1.5,1.5,20); }
+  if((i+j)%2===0){ const l=new THREE.Group(); l.position.set(i*CELL+23,footY(i*CELL+23,mz,2),mz); const p=registerProp(l,i*CELL+23,mz,1.5,1.5,20); p.lampIndex=nextLampIndex++; updateLampInstance(p); }
   // Yatay cadde lambaları
   const mx=(j+0.5)*CELL;
-  if((i+j)%2===1){ const l=makeLamp(); l.position.set(mx,footY(mx,i*CELL+23,2),i*CELL+23); scene.add(l); registerProp(l,mx,i*CELL+23,1.5,1.5,20); }
+  if((i+j)%2===1){ const l=new THREE.Group(); l.position.set(mx,footY(mx,i*CELL+23,2),i*CELL+23); const p=registerProp(l,mx,i*CELL+23,1.5,1.5,20); p.lampIndex=nextLampIndex++; updateLampInstance(p); }
 }
+lampPoles.instanceColor.needsUpdate=true;
+lampHeads.instanceColor.needsUpdate=true;
+lampPoles.instanceMatrix.needsUpdate=true;
+lampHeads.instanceMatrix.needsUpdate=true;
 
 // Göller: merkezi mavi, kenarı yeşil (karışım merkezden uzaklığa göre)
 const S=HALF+230;
@@ -738,20 +785,35 @@ function registerProp(mesh,x,z,hw,hd,h){
   const p={mesh,x,z,hp:25,max:25,mass:1,vx:0,vz:0,wy:0};
   props.push(p);
   const ob={x,z,hw,hd,h:h||20,prop:p}; p.ob=ob; obstacles.push(ob);
+  return p;
 }
 function damageProp(o,amt,dvx=0,dvz=0){
   const p=o.prop; if(!p) return;
   p.hp-=amt;
   if(p.hp<=0){ destroyProp(p,dvx,dvz); return; }
   const m=p.mass||1; p.vx+=dvx/m; p.vz+=dvz/m; p.wy+=(dvz-dvx)*0.02/m;
-  p.mesh.traverse(c=>{ if(c.material&&c.material.color) c.material.color.multiplyScalar(0.94); });
+  if(p.lampIndex!==undefined){
+    p.tint=(p.tint||1)*0.94;
+    const tint=new THREE.Color(p.tint,p.tint,p.tint);
+    lampPoles.setColorAt(p.lampIndex,tint); lampHeads.setColorAt(p.lampIndex,tint);
+    lampPoles.instanceColor.needsUpdate=true; lampHeads.instanceColor.needsUpdate=true;
+  } else p.mesh.traverse(c=>{ if(c.material&&c.material.color) c.material.color.multiplyScalar(0.94); });
   if(p.hp<p.max*0.5) p.mesh.rotation.z=0.22;
+  updateLampInstance(p);
 }
 let debris=[];
 function destroyProp(p,dvx=0,dvz=0){
   createExplosion(p.x,6,p.z,0.5);
   obstacles=obstacles.filter(o=>o.prop!==p);
   props=props.filter(q=>q!==p);
+  if(p.lampIndex!==undefined){
+    hideLampInstance(p);
+    const lamp=makeLamp();
+    lamp.position.copy(p.mesh.position);
+    lamp.rotation.copy(p.mesh.rotation);
+    scene.add(lamp);
+    p.mesh=lamp;
+  }
   debris.push({m:p.mesh,vx:(p.vx||0)+dvx+(Math.random()-0.5)*2,vy:3+Math.random()*2,vz:(p.vz||0)+dvz+(Math.random()-0.5)*2,wx:(Math.random()-0.5)*0.2,wz:(Math.random()-0.5)*0.2,wy:p.wy||0,age:0});
 }
 // Sürüklenen lambalar: sürtünme ile yavaşlar, dönme momentiyle döner
@@ -767,6 +829,7 @@ function updateProps(){
     p.ob.x=p.x; p.ob.z=p.z;
     p.mesh.position.set(p.x,footY(p.x,p.z,6),p.z);
     p.mesh.rotation.y+=p.wy;
+    updateLampInstance(p);
   });
 }
 function updateDebris(){
@@ -776,7 +839,7 @@ function updateDebris(){
     const floor=terrainH(d.m.position.x,d.m.position.z);
     if(d.m.position.y<floor){ d.m.position.y=floor; d.vy*=-0.3; d.vx*=0.7; d.vz*=0.7; d.wx*=0.6; d.wz*=0.6; }
     d.m.rotation.x+=d.wx; d.m.rotation.z+=d.wz; d.m.rotation.y+=d.wy||0;
-    if(d.age>240){ scene.remove(d.m); disposeObj(d.m); return false; }
+    if(d.age>240){ scene.remove(d.m); if(!d.m.userData.sharedLamp) disposeObj(d.m); return false; }
     return true;
   });
 }
@@ -979,7 +1042,20 @@ function loop(now=0){
     if(elapsed>=500){
       const fps=Math.round(perfStatsWindow.frames*1000/elapsed);
       const info=renderer.info.render;
-      perfStats.textContent=`FPS ${fps} | Calls ${info.calls} | Tri ${(info.triangles/1000).toFixed(1)}k | DPR ${renderer.getPixelRatio()} | Shadows OFF`;
+      if(running && fps<22 && renderDpr>minRenderDpr){
+        renderDpr=Math.max(minRenderDpr,renderDpr-0.15);
+        renderer.setPixelRatio(renderDpr);
+        fastPerfSamples=0;
+      } else if(running && fps>=29 && renderDpr<maxRenderDpr){
+        if(++fastPerfSamples>=4){
+          renderDpr=Math.min(maxRenderDpr,renderDpr+0.05);
+          renderer.setPixelRatio(renderDpr);
+          fastPerfSamples=0;
+        }
+      } else {
+        fastPerfSamples=0;
+      }
+      perfStats.textContent=`FPS ${fps} | Calls ${info.calls} | Tri ${(info.triangles/1000).toFixed(1)}k | DPR ${renderer.getPixelRatio().toFixed(2)} | Shadows OFF`;
       perfStatsWindow.frames=0;
       perfStatsWindow.startedAt=now;
     }
