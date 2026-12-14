@@ -876,10 +876,10 @@ function movePlayer(){
   player.x+=clamp(dx,-2.4,2.4); player.z+=clamp(dz,-2.4,2.4);
 }
 
-function animateTankTracks(mesh,forward,turn){
+function animateTankTracks(mesh,forward,turn,dt){
   const ud=mesh.userData; if(!ud.trackShoes) return;
-  const phaseStep=0.008;
-  const ls=forward+turn*0.72, rs=forward-turn*0.72;
+  const phaseStep=0.48*dt;
+  const ls=forward-turn*0.72, rs=forward+turn*0.72;
   ud.trackMaps.forEach(item=>{
     const speed=item.side<0?ls:rs;
     item.map.offset.y=(item.map.offset.y+speed*phaseStep)%1;
@@ -1087,7 +1087,7 @@ function update(now=performance.now()){
   // gövde taretin yönüne yetişir (nişan açısı ve kamera değişmez)
   playerMesh.rotation.y=player.heading;
   playerMesh.position.set(player.x,groundY(player.x,player.z),player.z);
-  animateTankTracks(playerMesh,fwd,turnN);
+  animateTankTracks(playerMesh,fwd,turnN,dt);
   if(barrelsNow()!==barrelsShown) rebuildPlayer();
 
   // kalkan görselliği: ztırken hafif parlar, vuruşta belirginleşir
