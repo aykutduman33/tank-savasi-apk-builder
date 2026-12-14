@@ -1333,7 +1333,7 @@ function buildTankRoot(source,noFlip=false){
   return root;
 }
 function installTankModel(gltf){
-  tankTemplate=buildTankRoot(gltf.scene);
+  tankTemplate=buildTankRoot(gltf.scene,true);
   const length=tankLen(tankTemplate);
   if(length>0) TS=26/length;
 }
