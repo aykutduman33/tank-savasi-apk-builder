@@ -87,7 +87,7 @@
 import * as CANNON from 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 const W=innerWidth, H=innerHeight;
 const renderer=new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
-renderer.setSize(W,H); renderer.setPixelRatio(Math.min(devicePixelRatio||1,2.5));
+renderer.setSize(W,H); renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
 // Mobil cihazlarda GPU yükünü azaltmak için gerçek zamanlı gölgeler kapalı.
 renderer.shadowMap.enabled=false;
 document.getElementById('stage').prepend(renderer.domElement);
@@ -1242,7 +1242,7 @@ function loop(now=0){
     if(ap.z<1){ rc.style.left=((ap.x+1)/2*innerWidth)+'px'; rc.style.top=((1-ap.y)/2*innerHeight)+'px'; rc.style.display='block'; }
     else rc.style.display='none';
   }
-  if(!lastRenderAt || now-lastRenderAt>=24){
+  if(!lastRenderAt || now-lastRenderAt>=33){
     renderer.render(scene,camera);
     lastRenderAt=now;
   }
