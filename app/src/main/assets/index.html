@@ -450,13 +450,14 @@ function makeTank(hullColor,turretColor,barrels,camo=false){
   const g=tankTemplate.clone(true);
   const pivot=g.getObjectByName('tankTurretPivot');
   g.updateMatrixWorld(true);
-  const trackMaps=[];
+  const trackMaps=[], trackWheels=[];
   let meshIndex=0;
   const isInsideTurret=o=>{
     for(let p=o;p;p=p.parent) if(p===pivot) return true;
     return false;
   };
   g.traverse(o=>{
+    if(o.userData.isTrackWheelPivot) trackWheels.push(o);
     if(!o.isMesh) return;
     if(o.geometry) o.geometry.userData.keepTankGeometry=true;
     const bounds=new THREE.Box3().setFromObject(o);
@@ -464,18 +465,24 @@ function makeTank(hullColor,turretColor,barrels,camo=false){
     const inTurret=isInsideTurret(o);
     const isTrack=!inTurret && Math.abs(center.x)>0.72 && center.y<1.25;
     const isTrackBelt=/^track_(left|right)$/i.test(o.name);
+    const trackSize=isTrackBelt?bounds.getSize(new THREE.Vector3()):null;
+    const trackLength=trackSize?2*Math.max(0,trackSize.z-trackSize.y)+Math.PI*Math.min(trackSize.z,trackSize.y):0;
+    const trackSide=/left/i.test(o.name)?-1:1;
+    const trackHalfWidth=Math.abs(center.x);
+    const addTrackMap=m=>{
+      if(!isTrackBelt || !m.map) return;
+      m.map=m.map.clone();
+      m.map.wrapT=THREE.RepeatWrapping;
+      m.map.needsUpdate=true;
+      trackMaps.push({map:m.map,side:trackSide,length:trackLength,halfWidth:trackHalfWidth});
+    };
     const palette=[0x8ca85b,0x526b3d,0xb0a66a,0x667f49];
     const pattern=Math.abs(Math.round(center.x*7)+Math.round(center.z*5)+Math.round(center.y*9)+meshIndex*3)%palette.length;
     const tint=new THREE.Color(camo?(isTrack?0x202923:(inTurret?palette[pattern]:0x718d4d)):(hullColor||0xffffff));
     const strength=camo?(isTrack?0.9:(inTurret?0.82:0.78)):0.42;
     const cloneMat=m=>{
       const q=m.clone();
-      if(isTrackBelt && q.map){
-        q.map=q.map.clone();
-        q.map.wrapT=THREE.RepeatWrapping;
-        q.map.needsUpdate=true;
-        trackMaps.push({map:q.map,side:/left/i.test(o.name)?-1:1});
-      }
+      addTrackMap(q);
       if(q.color) q.color.lerp(tint,strength);
       if(camo && isTrack){ q.metalness=Math.max(q.metalness||0,0.32); q.roughness=0.88; }
       else if(camo){ q.roughness=0.78; q.metalness=Math.min(q.metalness||0,0.22); }
@@ -487,8 +494,8 @@ function makeTank(hullColor,turretColor,barrels,camo=false){
   });
   g.userData.turretPivot=pivot;
   g.userData.trackMaps=trackMaps;
-  g.userData.trackPhase=0;
-  g.userData.trackShoes=[]; g.userData.trackWheels=[]; g.userData.recoilParts=[];
+  g.userData.trackWheels=trackWheels;
+  g.userData.recoilParts=[];
   return g;
 }
 function makeSoldier(){
@@ -518,8 +525,6 @@ function makeSoldier(){
   g.userData.legs=legs;
   return g;
 }
-
-
 // Harita 1 nesneleri (ışık, gökyüzü ve bulutlar hariç)
 const MAP1_OBJECTS=scene.children.filter(o=>!(o.isLight||o===sunDisc||o===sunGlow||o.geometry===skyGeo||clouds.includes(o)));
 let MAP1_OBS=null, MAP1_PROPS=null, MAP1_SAVED=[], MAP2_OBJECTS=[];
@@ -876,27 +881,24 @@ function movePlayer(){
   player.x+=clamp(dx,-2.4,2.4); player.z+=clamp(dz,-2.4,2.4);
 }
 
-function animateTankTracks(mesh,forward,turn,dt){
-  const ud=mesh.userData; if(!ud.trackShoes) return;
-  const phaseStep=0.48*dt;
-  const ls=forward-turn*0.72, rs=forward+turn*0.72;
-  ud.trackMaps.forEach(item=>{
+function animateTankTracks(mesh,forwardSpeed,turnRate,dt){
+  const ud=mesh.userData;
+  const trackMaps=ud.trackMaps||[], trackWheels=ud.trackWheels||[];
+  if(!trackMaps.length && !trackWheels.length) return;
+  const scale=Math.max(mesh.scale.x,0.001);
+  const trackHalfWidth=trackMaps.reduce((width,item)=>Math.max(width,item.halfWidth),0)*scale;
+  const ls=forwardSpeed-turnRate*trackHalfWidth, rs=forwardSpeed+turnRate*trackHalfWidth;
+  trackMaps.forEach(item=>{
     const speed=item.side<0?ls:rs;
-    item.map.offset.y=(item.map.offset.y+speed*phaseStep)%1;
+    const beltLength=Math.max(item.length*scale,0.001);
+    item.map.offset.y=(item.map.offset.y+speed*dt/beltLength)%1;
     if(item.map.offset.y<0) item.map.offset.y+=1;
   });
-  const base=ud.trackPhase||0;
-  ud.trackShoes.forEach(item=>{
-    const sp=item.side<0?ls:rs;
-    const t=(item.index/item.count+base+sp*phaseStep)%1;
-    const a=t*Math.PI*2;
-    const y=5.5+5.15*Math.sin(a), z=20.5*Math.cos(a);
-    const dy=5.15*Math.cos(a), dz=-20.5*Math.sin(a);
-    item.mesh.position.set(item.side*20,y,z);
-    item.mesh.rotation.x=Math.atan2(-dy,dz);
+  trackWheels.forEach(w=>{
+    const radius=Math.max(w.userData.trackWheelRadius*scale,0.001);
+    const speed=w.userData.trackSide<0?ls:rs;
+    w.rotation.x+=speed*dt/radius;
   });
-  ud.trackPhase=(base+forward*phaseStep)%1;
-  ud.trackWheels.forEach(w=>{ w.rotation.x+=(w.userData.side<0?ls:rs)*0.18; });
 }
 
 // ---- Joystick ve serbest hareket (360 derece) ----
@@ -1065,8 +1067,6 @@ function update(now=performance.now()){
     2*(playerBody.quaternion.w*playerBody.quaternion.y+playerBody.quaternion.x*playerBody.quaternion.z),
     1-2*(playerBody.quaternion.y*playerBody.quaternion.y+playerBody.quaternion.z*playerBody.quaternion.z)
   );
-  const fwd=forwardSpeed/138, turnN=playerBody.angularVelocity.y/1.15;
-
   const tp=playerMesh.userData.turretPivot;
   // Fare modu: taret imlecin gösterdiği noktaya döner
   aimedByMouse = (ctrlMode==='mouse') && mouseAimTurret();
@@ -1087,7 +1087,7 @@ function update(now=performance.now()){
   // gövde taretin yönüne yetişir (nişan açısı ve kamera değişmez)
   playerMesh.rotation.y=player.heading;
   playerMesh.position.set(player.x,groundY(player.x,player.z),player.z);
-  animateTankTracks(playerMesh,fwd,turnN,dt);
+  animateTankTracks(playerMesh,forwardSpeed,playerBody.angularVelocity.y,dt);
   if(barrelsNow()!==barrelsShown) rebuildPlayer();
 
   // kalkan görselliği: ztırken hafif parlar, vuruşta belirginleşir
@@ -1327,6 +1327,18 @@ function buildTankRoot(source,noFlip=false){
       return mat;
     });
     if(mesh.material.length===1) mesh.material=mesh.material[0];
+    if(/^wheel_(left|right)_/i.test(meshName)){
+      const size=b.getSize(new THREE.Vector3());
+      const wheelPivot=new THREE.Group();
+      wheelPivot.name='trackWheelPivot';
+      wheelPivot.userData.isTrackWheelPivot=true;
+      wheelPivot.userData.trackSide=/left/i.test(meshName)?-1:1;
+      wheelPivot.userData.trackWheelRadius=Math.max(size.y,size.z)*0.5;
+      hull.updateWorldMatrix(true,false);
+      wheelPivot.position.copy(hull.worldToLocal(c.clone()));
+      hull.add(wheelPivot);
+      wheelPivot.attach(mesh);
+    }
   });
   // Taret kendi merkezi etrafında dönsün: dönme ekseni modelin tamamının değil taretin merkezi
   const HH2=bounds.max.y-bounds.min.y;
