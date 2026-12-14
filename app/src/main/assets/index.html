@@ -234,10 +234,6 @@ for(let i=-N;i<=N;i++){
   }
 }
 
-const winXf=[], doorXf=[];
-const dummy=new THREE.Object3D();
-function xf(list,px,py,pz,sx,sy,sz){ dummy.position.set(px,py,pz); dummy.scale.set(sx,sy,sz); dummy.updateMatrix(); list.push(dummy.matrix.clone()); }
-const palette=[0x3a4d44,0x4d4a3a,0x33405a,0x5a4040,0x5b5f66,0x6a5a48];
 const treePlaceholders=[];
 let treeTemplates=[];
 function makeTree(){
@@ -255,35 +251,11 @@ function makeTree(){
   });
   return g;
 }
-const buildingPlaceholders=[];
 for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
   const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL, r=Math.random();
   if(r<0.7){
-    const h=25+Math.random()*90, w=BS-6;
-    const block=new THREE.Group();
-    block.add(box(w,h,w,palette[(Math.random()*palette.length)|0],cx,h/2,cz));
-    if(Math.random()<0.5){
-      block.add(box(w+3,3,w+3,0x9aa59c,cx,h+1.5,cz));
-      block.add(box(9,4,7,0x7d857c,cx-w/4,h+5,cz+w/4));
-      block.add(box(6,3,5,0x6b7068,cx+w/5,h+4.5,cz-w/5));
-    } else {
-      const roof=new THREE.Mesh(new THREE.ConeGeometry(w*0.72,16,4),mat(0x7a4a3a));
-      roof.rotation.y=Math.PI/4; roof.position.set(cx,terrainH(cx,cz)+h+8,cz); roof.castShadow=true; block.add(roof);
-    }
-    scene.add(block);
-    const buildingObstacle={x:cx,z:cz,hw:w/2+1,hd:w/2+1,h:h+3};
-    obstacles.push(buildingObstacle);
-    buildingPlaceholders.push({mesh:block,x:cx,z:cz,w,h,obstacle:buildingObstacle});
-    const fl=Math.floor((h-8)/12);
-    for(let f=0;f<fl;f++){
-      const y=8+f*12+terrainH(cx,cz);
-      [-w/4,w/4].forEach(o=>{
-        xf(winXf,cx+w/2+0.6,y,cz+o,1,5,4); xf(winXf,cx-w/2-0.6,y,cz+o,1,5,4);
-        if(f>0){ xf(winXf,cx+o,y,cz+w/2+0.6,4,5,1); xf(winXf,cx+o,y,cz-w/2-0.6,4,5,1); }
-      });
-    }
-    xf(doorXf,cx,4.5+terrainH(cx,cz),cz+w/2+0.6,8,9,1.2);
-    block.add(box(12,1.2,4,0x2a2a2a,cx,12,cz+w/2+2));
+    scene.add(box(BS-4,0.3,BS-4,0x2f6a2c,cx,0.15,cz));
+    [[-8,-8],[8,8]].forEach(([ox,oz])=>{ const t=makeTree(); t.position.set(cx+ox,terrainH(cx+ox,cz+oz),cz+oz); scene.add(t); registerProp(t,cx+ox,cz+oz,4,4,'tree',30); });
   } else if(r<0.85){
     scene.add(box(BS-4,0.3,BS-4,0x2f6a2c,cx,0.15,cz));
     [[-8,-8],[8,8]].forEach(([ox,oz])=>{ const t=makeTree(); t.position.set(cx+ox,terrainH(cx+ox,cz+oz),cz+oz); scene.add(t); registerProp(t,cx+ox,cz+oz,4,4,'tree',30); });
@@ -345,10 +317,6 @@ for(let i=-N;i<=N;i++) for(let j=-N;j<N;j++){
   }
   if((i+j)%2===1){ const l=makeLamp(); l.position.set(mx,footY(mx,i*CELL+23,2),i*CELL+23); scene.add(l); registerProp(l,mx,i*CELL+23,1.5,1.5,'lamp',20); }
 }
-const winMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:0x1d3347,emissive:0x2a2a10,roughness:0.3}),winXf.length);
-winXf.forEach((m,k)=>winMesh.setMatrixAt(k,m)); scene.add(winMesh);
-const doorMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),mat(0x4a3020),doorXf.length);
-doorXf.forEach((m,k)=>doorMesh.setMatrixAt(k,m)); scene.add(doorMesh);
 
 // Doğal sınır: şehri saran sırt (kahverengi kayalık dağlar, ağaçlar ve kayalar)
 const brownDark=new THREE.Color(0x3f2e1f), brownLight=new THREE.Color(0x8a6d4a);
@@ -1327,8 +1295,7 @@ function installTankModel(gltf){
 }
 
 // Yeni çevre modelleri: GLB dosyaları Android assets/models klasöründen yüklenir.
-let treeTemplate=null, buildingTemplate=null, cliffTemplate=null;
-let buildingTemplates=[];
+let treeTemplate=null, cliffTemplate=null;
 function normalizeModel(root, targetWidth, targetHeight){
   root.updateMatrixWorld(true);
   const b=new THREE.Box3().setFromObject(root);
@@ -1386,50 +1353,6 @@ envLoader.load('file:///android_asset/models/tree_low_poly_lowpoly.glb',gltf=>{
     swapPropMesh(old,n);
   });
 },undefined,e=>{console.error('Ağaç modeli yüklenemedi',e); document.getElementById('msg').textContent='Ağaç modeli yüklenemedi: '+(e.message||e);});
-envLoader.load('file:///android_asset/models/city_buildings_lowpoly_mobile.glb',gltf=>{
-  const templates=[];
-  gltf.scene.updateMatrixWorld(true);
-  gltf.scene.traverse(o=>{if(o.isMesh && o.geometry) templates.push(templateFromMesh(o,58,112));});
-  if(!templates.length){console.error('Bina GLB içinde mesh bulunamadı');return;}
-  buildingTemplates=templates;
-  buildingTemplate=templates[0];
-  // Eski binalara ait bağımsız pencere/kapı instanced mesh'lerini kaldır.
-  scene.remove(winMesh); scene.remove(doorMesh);
-  for(let i=MAP1_OBJECTS.length-1;i>=0;i--)if(MAP1_OBJECTS[i]===winMesh||MAP1_OBJECTS[i]===doorMesh)MAP1_OBJECTS.splice(i,1);
-  buildingPlaceholders.forEach(item=>{
-    const source=buildingTemplates[(Math.random()*buildingTemplates.length)|0];
-    const n=source.clone(true);
-    n.position.set(item.x,terrainH(item.x,item.z),item.z);
-    n.rotation.y=Math.floor(Math.random()*4)*Math.PI/2;
-    n.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
-    const wasVisible=item.mesh.parent===scene;
-    if(wasVisible) scene.add(n);
-    const oi=MAP1_OBJECTS.indexOf(item.mesh); if(oi>=0) MAP1_OBJECTS[oi]=n;
-    if(item.mesh.parent) item.mesh.parent.remove(item.mesh);
-    item.mesh=n;
-    // Bina tabanına göre sabit çarpışma alanı; tank ve mermiler binanın içinden geçemez.
-    if(item.obstacle){item.obstacle.hw=29;item.obstacle.hd=29;item.obstacle.h=125;}
-  });
-},undefined,e=>{console.error('Bina modeli yüklenemedi',e); document.getElementById('msg').textContent='Bina modeli yüklenemedi: '+(e.message||e);});
-envLoader.load('file:///android_asset/models/pixellabs-fantasy-treehouse-5030.glb',gltf=>{
-  const templates=[];
-  gltf.scene.updateMatrixWorld(true);
-  gltf.scene.traverse(o=>{if(o.isMesh && o.geometry) templates.push(templateFromMesh(o,58,112));});
-  if(!templates.length){console.error('Fantasy treehouse GLB içinde mesh bulunamadı');return;}
-  buildingTemplates.push(...templates);
-  buildingPlaceholders.forEach(item=>{
-    const source=templates[(Math.random()*templates.length)|0];
-    const n=source.clone(true);
-    n.position.set(item.x,terrainH(item.x,item.z),item.z);
-    n.rotation.y=Math.floor(Math.random()*4)*Math.PI/2;
-    n.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
-    const wasVisible=item.mesh.parent===scene;
-    if(wasVisible) scene.add(n);
-    const oi=MAP1_OBJECTS.indexOf(item.mesh); if(oi>=0) MAP1_OBJECTS[oi]=n;
-    if(item.mesh.parent) item.mesh.parent.remove(item.mesh);
-    item.mesh=n;
-  });
-},undefined,e=>console.error('Fantasy treehouse modeli yüklenemedi',e));
 envLoader.load('file:///android_asset/models/pixellabs-rock-garden-low.glb',gltf=>{
   // Use the Pixellabs rock for terrain rocks and the map-boundary rock formations.
   rockTemplates=[];
