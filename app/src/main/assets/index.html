@@ -450,6 +450,7 @@ function makeTank(hullColor,turretColor,barrels,camo=false){
   const g=tankTemplate.clone(true);
   const pivot=g.getObjectByName('tankTurretPivot');
   g.updateMatrixWorld(true);
+  const trackMaps=[];
   let meshIndex=0;
   const isInsideTurret=o=>{
     for(let p=o;p;p=p.parent) if(p===pivot) return true;
@@ -462,12 +463,19 @@ function makeTank(hullColor,turretColor,barrels,camo=false){
     const center=bounds.getCenter(new THREE.Vector3());
     const inTurret=isInsideTurret(o);
     const isTrack=!inTurret && Math.abs(center.x)>0.72 && center.y<1.25;
+    const isTrackBelt=/^track_(left|right)$/i.test(o.name);
     const palette=[0x8ca85b,0x526b3d,0xb0a66a,0x667f49];
     const pattern=Math.abs(Math.round(center.x*7)+Math.round(center.z*5)+Math.round(center.y*9)+meshIndex*3)%palette.length;
     const tint=new THREE.Color(camo?(isTrack?0x202923:(inTurret?palette[pattern]:0x718d4d)):(hullColor||0xffffff));
     const strength=camo?(isTrack?0.9:(inTurret?0.82:0.78)):0.42;
     const cloneMat=m=>{
       const q=m.clone();
+      if(isTrackBelt && q.map){
+        q.map=q.map.clone();
+        q.map.wrapT=THREE.RepeatWrapping;
+        q.map.needsUpdate=true;
+        trackMaps.push({map:q.map,side:/left/i.test(o.name)?-1:1});
+      }
       if(q.color) q.color.lerp(tint,strength);
       if(camo && isTrack){ q.metalness=Math.max(q.metalness||0,0.32); q.roughness=0.88; }
       else if(camo){ q.roughness=0.78; q.metalness=Math.min(q.metalness||0,0.22); }
@@ -478,6 +486,8 @@ function makeTank(hullColor,turretColor,barrels,camo=false){
     meshIndex++;
   });
   g.userData.turretPivot=pivot;
+  g.userData.trackMaps=trackMaps;
+  g.userData.trackPhase=0;
   g.userData.trackShoes=[]; g.userData.trackWheels=[]; g.userData.recoilParts=[];
   return g;
 }
@@ -870,6 +880,11 @@ function animateTankTracks(mesh,forward,turn){
   const ud=mesh.userData; if(!ud.trackShoes) return;
   const phaseStep=0.008;
   const ls=forward+turn*0.72, rs=forward-turn*0.72;
+  ud.trackMaps.forEach(item=>{
+    const speed=item.side<0?ls:rs;
+    item.map.offset.y=(item.map.offset.y+speed*phaseStep)%1;
+    if(item.map.offset.y<0) item.map.offset.y+=1;
+  });
   const base=ud.trackPhase||0;
   ud.trackShoes.forEach(item=>{
     const sp=item.side<0?ls:rs;
@@ -1273,7 +1288,7 @@ document.getElementById('wpnBtn').onclick=toggleWpn;
   ['pointerup','pointercancel','pointerleave'].forEach(ev=>fb.addEventListener(ev,()=>{ fireHeld=false; }));
 }
 
-// The Leopard 1 player model is loaded from the Android assets directory.
+// The paletted Leopard 1 player model is loaded from Android assets.
 function buildTankRoot(source,noFlip=false){
   source.updateMatrixWorld(true);
   const bounds=new THREE.Box3().setFromObject(source);
@@ -1312,33 +1327,6 @@ function buildTankRoot(source,noFlip=false){
       return mat;
     });
     if(mesh.material.length===1) mesh.material=mesh.material[0];
-  });
-  // The Leopard 1 asset contains road wheels but no track belts.
-  const trackShape=new THREE.Shape();
-  const trackCenterY=0.57, trackCenterRear=-3.55, trackCenterFront=1.55;
-  const trackOuterRadius=0.55, trackInnerRadius=0.36;
-  trackShape.moveTo(trackCenterRear,trackCenterY-trackOuterRadius);
-  trackShape.lineTo(trackCenterFront,trackCenterY-trackOuterRadius);
-  trackShape.absarc(trackCenterFront,trackCenterY,trackOuterRadius,-Math.PI/2,Math.PI/2,false);
-  trackShape.lineTo(trackCenterRear,trackCenterY+trackOuterRadius);
-  trackShape.absarc(trackCenterRear,trackCenterY,trackOuterRadius,Math.PI/2,Math.PI*1.5,false);
-  const trackOpening=new THREE.Path();
-  trackOpening.moveTo(trackCenterFront,trackCenterY-trackInnerRadius);
-  trackOpening.lineTo(trackCenterRear,trackCenterY-trackInnerRadius);
-  trackOpening.absarc(trackCenterRear,trackCenterY,trackInnerRadius,-Math.PI/2,-Math.PI*1.5,true);
-  trackOpening.lineTo(trackCenterFront,trackCenterY+trackInnerRadius);
-  trackOpening.absarc(trackCenterFront,trackCenterY,trackInnerRadius,Math.PI/2,-Math.PI/2,true);
-  trackShape.holes.push(trackOpening);
-  const trackGeometry=new THREE.ExtrudeGeometry(trackShape,{depth:0.2,bevelEnabled:false,curveSegments:12});
-  trackGeometry.rotateY(Math.PI/2);
-  const trackMaterial=new THREE.MeshStandardMaterial({color:0x252825,roughness:0.95,metalness:0.08});
-  [1.3,-1.5].forEach(x=>{
-    const track=new THREE.Mesh(trackGeometry,trackMaterial);
-    track.name='track-belt';
-    track.position.x=x;
-    track.castShadow=true;
-    track.receiveShadow=true;
-    hull.add(track);
   });
   // Taret kendi merkezi etrafında dönsün: dönme ekseni modelin tamamının değil taretin merkezi
   const HH2=bounds.max.y-bounds.min.y;
@@ -1549,20 +1537,20 @@ const loadingOverlay=document.getElementById('overlay');
 loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">3D Tank Yükleniyor</h2><p>Yeni tank modeli hazırlanıyor. Lütfen bekleyin…</p>';
 document.getElementById('msg').textContent='3D tank modeli yükleniyor…';
 try{
-  envLoader.load('file:///android_asset/models/leopard1_oyuncu.glb',gltf=>{
+  envLoader.load('file:///android_asset/models/leopard1_oyuncu_paletli.glb',gltf=>{
     installTankModel(gltf);
-    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;"><button id="startBtn">Harita 1 (Şehir)</button><button id="startMap2Btn">Harita 2 (Dağ)</button></div>';
+    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;"><button id="startBtn">Harita 1 (Şehir)</button><button id="startMap2Btn">Harita 2 (Dağ)</button></div>';
     document.getElementById('startBtn').onclick=()=>startGame(1);
     document.getElementById('startMap2Btn').onclick=()=>startGame(2);
     document.getElementById('msg').textContent='SOL: ileri / geri sürüş • SAĞ: taret sağ / sol • Ateş: TETİK';
     reset(); running=false; loop();
   },undefined,err=>{
-    console.error('Leopard 1 tank modeli yüklenemedi:',err);
-    loadingOverlay.innerHTML='<h2>Leopard 1 tank modeli yüklenemedi</h2><p>Model dosyası veya tarayıcı belleğiyle ilgili bir sorun oluştu.</p>';
+    console.error('Paletli Leopard 1 tank modeli yüklenemedi:',err);
+    loadingOverlay.innerHTML='<h2>Paletli Leopard 1 tank modeli yüklenemedi</h2><p>Model dosyası veya tarayıcı belleğiyle ilgili bir sorun oluştu.</p>';
   });
 }catch(err){
-  console.error('Leopard 1 tank modeli yüklenemedi:',err);
-  loadingOverlay.innerHTML='<h2>Leopard 1 tank modeli yüklenemedi</h2><p>Tarayıcı belleği yetersiz olabilir.</p>';
+  console.error('Paletli Leopard 1 tank modeli yüklenemedi:',err);
+  loadingOverlay.innerHTML='<h2>Paletli Leopard 1 tank modeli yüklenemedi</h2><p>Tarayıcı belleği yetersiz olabilir.</p>';
 }
 
 
