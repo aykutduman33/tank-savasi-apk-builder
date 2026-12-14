@@ -1273,7 +1273,7 @@ document.getElementById('wpnBtn').onclick=toggleWpn;
   ['pointerup','pointercancel','pointerleave'].forEach(ev=>fb.addEventListener(ev,()=>{ fireHeld=false; }));
 }
 
-// The T-90M model is loaded from the Android assets directory.
+// The Leopard 1 player model is loaded from the Android assets directory.
 function buildTankRoot(source,noFlip=false){
   source.updateMatrixWorld(true);
   const bounds=new THREE.Box3().setFromObject(source);
@@ -1522,20 +1522,20 @@ const loadingOverlay=document.getElementById('overlay');
 loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">3D Tank Yükleniyor</h2><p>Yeni tank modeli hazırlanıyor. Lütfen bekleyin…</p>';
 document.getElementById('msg').textContent='3D tank modeli yükleniyor…';
 try{
-  envLoader.load('file:///android_asset/models/t-90m_proryv_mbt_2__russian_army_warno_mod.glb',gltf=>{
+  envLoader.load('file:///android_asset/models/leopard1_oyuncu.glb',gltf=>{
     installTankModel(gltf);
-    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>T-90 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;"><button id="startBtn">Harita 1 (Şehir)</button><button id="startMap2Btn">Harita 2 (Dağ)</button></div>';
+    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;"><button id="startBtn">Harita 1 (Şehir)</button><button id="startMap2Btn">Harita 2 (Dağ)</button></div>';
     document.getElementById('startBtn').onclick=()=>startGame(1);
     document.getElementById('startMap2Btn').onclick=()=>startGame(2);
     document.getElementById('msg').textContent='SOL: ileri / geri sürüş • SAĞ: taret sağ / sol • Ateş: TETİK';
     reset(); running=false; loop();
   },undefined,err=>{
-    console.error('T-90 tank modeli yüklenemedi:',err);
-    loadingOverlay.innerHTML='<h2>T-90 tank modeli yüklenemedi</h2><p>Model dosyası veya tarayıcı belleğiyle ilgili bir sorun oluştu.</p>';
+    console.error('Leopard 1 tank modeli yüklenemedi:',err);
+    loadingOverlay.innerHTML='<h2>Leopard 1 tank modeli yüklenemedi</h2><p>Model dosyası veya tarayıcı belleğiyle ilgili bir sorun oluştu.</p>';
   });
 }catch(err){
-  console.error('T-90 tank modeli yüklenemedi:',err);
-  loadingOverlay.innerHTML='<h2>T-90 tank modeli yüklenemedi</h2><p>Tarayıcı belleği yetersiz olabilir.</p>';
+  console.error('Leopard 1 tank modeli yüklenemedi:',err);
+  loadingOverlay.innerHTML='<h2>Leopard 1 tank modeli yüklenemedi</h2><p>Tarayıcı belleği yetersiz olabilir.</p>';
 }
 
 
