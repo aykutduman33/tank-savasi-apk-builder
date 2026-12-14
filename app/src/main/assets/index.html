@@ -70,7 +70,7 @@
     <div id="overlay">
       <h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2>
       <p>Tankını yönlendir, düşmanları yok et. 3. dalgada çift namlu açılır!</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;"><button id="startBtn">Harita 1 (Şehir)</button><button id="startMap2Btn">Harita 2 (Dağ)</button></div>
+      <div style="display:flex;justify-content:center;"><button id="startBtn">Oyuna Başla</button></div>
     </div>
   </div>
   <div id="msg">SOL: gaz ve direksiyon • SAĞ: taret • TETİK: ateş</div>
@@ -170,11 +170,8 @@ const inBuilding=(x,z)=>obstacles.some(o=>Math.abs(x-o.x)<o.hw&&Math.abs(z-o.z)<
 // Deniz: harita dışında her yer (mavi tonlu)
 const sea=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.MeshStandardMaterial({color:0x2b7f9e,roughness:0.3,metalness:0.2}));
 sea.rotation.x=-Math.PI/2; sea.position.y=-0.6; scene.add(sea);
-let MAP=1; // aktif harita: 1 şehir, 2 dağ haritası
-let TEST_MAP2=false; // 2. haritayı ayrı (test) modunda oynama
 // Arazi: yokuş ve inişler (şehir içinde), kenarlara doğru düzleşir
 function terrainH(x,z){
-  if(MAP===2) return mapH2(x,z);
   const edge=Math.min(1,Math.max(0,1-(Math.max(Math.abs(x),Math.abs(z))-(HALF+170))/60));
   const plain=0.35+0.65*Math.abs(Math.sin(x*0.0023+z*0.0017)); // düzlük ve tepe bölgeleri
   return Math.max(0.2,edge*plain*(4.5*Math.sin(x*0.011+0.7)*Math.cos(z*0.013-0.4)+2.2*Math.sin((x+z)*0.021)+1.2*Math.cos(x*0.033-z*0.017)));
@@ -564,7 +561,6 @@ function makeSoldier(){
 }
 // Harita 1 nesneleri (ışık, gökyüzü ve bulutlar hariç)
 const MAP1_OBJECTS=scene.children.filter(o=>!(o.isLight||o===sunDisc||o===sunGlow||o.geometry===skyGeo||clouds.includes(o)));
-let MAP1_OBS=null, MAP1_PROPS=null, MAP1_SAVED=[], MAP2_OBJECTS=[];
 const bulletGeo=new THREE.BoxGeometry(3,3,10);
 const smallBulletGeo=new THREE.BoxGeometry(1.2,1.2,5);
 let weapon=0; // 0: ana top (yavaş, güçlü), 1: makineli (hızlı, hafif)
@@ -795,111 +791,7 @@ function updateExplosions(){
 }
 
 
-// ---- 2. harita: ortada büyük dağ, çevresinde sokak benzeri geçitler ve savaş alanları ----
-let map2MountainTemplate=null, map2MountainInstance=null;
-const MR2=600;
-function mapH2(x,z){
-  const r=Math.hypot(x,z);
-  const edge=Math.min(1,Math.max(0,1-(Math.max(Math.abs(x),Math.abs(z))-(MR2-60))/60));
-  const peak=0; // Merkezi tepe yeni GLB dag modeliyle olusturuluyor.
-  const hills=10*Math.sin(x*0.013+1)*Math.cos(z*0.011)+6*Math.sin((x-z)*0.02);
-  return Math.max(0,edge*(peak+Math.max(0,hills)));
-}
-function passageAt(x,z){
-  const onAxis=(Math.abs(x)<26&&Math.abs(z)>150&&Math.abs(z)<MR2-40)||(Math.abs(z)<26&&Math.abs(x)>150&&Math.abs(x)<MR2-40);
-  const onRing=Math.abs(Math.hypot(x,z)-260)<26;
-  return onAxis||onRing;
-}
-function worldLimit(){ return MAP===2 ? MR2-20 : HALF+190; }
-function buildMap2(){
-  const before=new Set(scene.children);
-  const TS2=2*(MR2+120), geo=new THREE.PlaneGeometry(TS2,TS2,150,150); geo.rotateX(-Math.PI/2);
-  const pos=geo.attributes.position, cols=[], c=new THREE.Color();
-  const grassC=new THREE.Color(0x4d6b35), dirtC=new THREE.Color(0x8a7450);
-  for(let k=0;k<pos.count;k++){
-    const x=pos.getX(k), z=pos.getZ(k);
-    pos.setY(k,mapH2(x,z));
-    c.copy(passageAt(x,z)?dirtC:grassC); cols.push(c.r,c.g,c.b);
-  }
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3)); geo.computeVertexNormals();
-  scene.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95})));
-  const ringBlob=(x,z,r,h)=>{
-    const grp=new THREE.Group();
-    const m=makeRockyMesh(r,h); m.position.y=-r*0.35; m.castShadow=false; grp.add(m);
-    grp.position.set(x,mapH2(x,z),z); scene.add(grp);
-    obstacles.push({x,z,hw:r*1.05,hd:r*1.05,h:h});
-  };
-  // Merkezi dag, peak_cliff_mountain_rock.glb modelinden eklenir.
-  // dış sınır sırtı
-  for(let t=-MR2;t<=MR2;t+=40){
-    [[MR2+10,t],[-(MR2+10),t],[t,MR2+10],[t,-(MR2+10)]].forEach(([x,z])=>ringBlob(x,z,40+Math.random()*12,60+Math.random()*30));
-  }
-  // sokak benzeri geçit duvarları (eksenler boyunca, aralarında açıklıklar)
-  [[1,0],[-1,0],[0,1],[0,-1]].forEach(([ux,uz])=>{
-    for(let t=200;t<=560;t+=44){
-      if(Math.random()<0.25) continue;
-      [-64,64].forEach(o=>{
-        const x=ux!==0?ux*t:o, z=uz!==0?uz*t:o;
-        ringBlob(x,z,16+Math.random()*6,28+Math.random()*14);
-      });
-    }
-  });
-  // savaş alanları: siper kayalar ve ağaçlar
-  [[330,330],[-330,330],[330,-330],[-330,-330]].forEach(([cx,cz])=>{
-    for(let k=0;k<6;k++){
-      const a=Math.random()*Math.PI*2, d=40+Math.random()*60;
-      ringBlob(cx+Math.cos(a)*d,cz+Math.sin(a)*d,14+Math.random()*12,20+Math.random()*16);
-    }
-    for(let k=0;k<3;k++){
-      const tx=cx+(Math.random()-0.5)*120, tz=cz+(Math.random()-0.5)*120;
-      const tr=makeMap2Tree(); tr.position.set(tx,mapH2(tx,tz),tz); tr.rotation.y=Math.random()*Math.PI*2; scene.add(tr);
-      registerProp(tr,tx,tz,11,11,'tree',30);
-    }
-  });
-  MAP2_OBJECTS=scene.children.filter(o=>!before.has(o));
-  addMap2Mountain();
-}
-function addMap2Mountain(){
-  if(MAP!==2 || !map2MountainTemplate || map2MountainInstance) return;
-  const mountain=map2MountainTemplate.clone(true);
-  mountain.traverse(o=>{
-    if(o.isMesh){
-      if(o.geometry){ o.geometry=o.geometry.clone(); if(!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); }
-      if(Array.isArray(o.material)) o.material=o.material.map(m=>m.clone());
-      else if(o.material) o.material=o.material.clone();
-      o.castShadow=true; o.receiveShadow=true;
-    }
-  });
-  // Modelin orijinal boyutu yaklasik 212 x 264 x 212 birim.
-  // Tekduze olcek, dagin dogal en-boy oranini korur.
-  const mountainScale=1.35;
-  mountain.scale.setScalar(mountainScale);
-  mountain.position.set(0,-4.05*mountainScale,0);
-  mountain.userData.isMap2Mountain=true;
-  scene.add(mountain);
-  map2MountainInstance=mountain;
-  MAP2_OBJECTS.push(mountain);
-  // Dagin yaklasik taban olcusune uygun engel alani.
-  obstacles.push({x:0,z:0,hw:145,hd:145,h:360,kind:'mountain'});
-}
-function switchToMap2(){
-  MAP1_OBS=obstacles; MAP1_PROPS=props;
-  MAP1_SAVED=MAP1_OBJECTS.filter(o=>o.parent===scene);
-  MAP1_SAVED.forEach(o=>scene.remove(o));
-  obstacles=[]; props=[];
-  MAP=2; buildMap2();
-  player.x=0; player.z=430; player.tx=0; player.tz=4; player.moving=false; moveQueue=[];
-  if(player) resetPlayerBody();
-}
-function switchToMap1(){
-  MAP2_OBJECTS.forEach(o=>{ scene.remove(o); disposeObj(o); });
-  MAP2_OBJECTS=[];
-  map2MountainInstance=null;
-  MAP=1; obstacles=MAP1_OBS; props=MAP1_PROPS;
-  MAP1_SAVED.forEach(o=>scene.add(o));
-  player.x=0; player.z=-10; player.tx=0; player.tz=0; player.moving=false; moveQueue=[];
-  if(player) resetPlayerBody();
-}
+function worldLimit(){ return HALF+190; }
 
 // Oyuncu: ileri/geri tuşu basışı bir blok hareket ettirir (gövdenin baktığı cadde yönünde)
 function queueMove(sgn){ if(running && moveQueue.length<2) moveQueue.push(sgn); }
@@ -1166,8 +1058,7 @@ function update(now=performance.now()){
   // dalga
   spawnTimer++;
   if(spawnTimer>Math.max(30,80-wave*4) && waveEnemiesLeft>0){ spawnEnemy(); spawnTimer=0; waveEnemiesLeft--; }
-  if(enemies.length===0 && waveEnemiesLeft<=0){ wave++; waveEnemiesLeft=5; player.hp=100; player.armor=5;
-    if(wave===2 && MAP===1) switchToMap2(); }
+  if(enemies.length===0 && waveEnemiesLeft<=0){ wave++; waveEnemiesLeft=5; player.hp=100; player.armor=5; }
 
   enemies.forEach(updateEnemy);
 
@@ -1278,10 +1169,7 @@ function clearDynamic(){
 }
 function reset(){
   clearDynamic();
-  if(MAP===2 && !TEST_MAP2) switchToMap1();
-  // Oyuncuyu aktif haritanın doğru başlangıç noktasına koy (harita 2'de merkez dağın içi olduğu için)
-  const sp=MAP===2?{x:0,z:430,tx:0,tz:4}:{x:0,z:0,tx:0,tz:0};
-  player={tx:sp.tx,tz:sp.tz,x:sp.x,z:sp.z,hp:100,moving:false,heading:0,armor:0,flash:0};
+  player={tx:0,tz:0,x:0,z:0,hp:100,moving:false,heading:0,armor:0,flash:0};
   score=0; wave=1; waveEnemiesLeft=5; spawnTimer=0; lastShot=0; mainReload=0;
   if(playerMesh){ playerMesh.userData.turretPivot.rotation.y=0; playerMesh.rotation.y=0; }
   rebuildPlayer();
@@ -1296,10 +1184,8 @@ function showOverlay(title,sub){
     <p>${sub}</p><button id="startBtn">Tekrar Oyna</button>`;
   document.getElementById('startBtn').onclick=()=>startGame();
 }
-function startGame(m){
-  if(m!==undefined) TEST_MAP2=(m===2);
+function startGame(){
   reset();
-  if(TEST_MAP2 && MAP!==2) switchToMap2();
   document.getElementById('overlay').style.display='none';
   running=true;
 }
@@ -1328,8 +1214,7 @@ function bindHold(id,key){
   el.addEventListener('mouseleave',off);
 }
 
-document.getElementById('startBtn').onclick=()=>startGame(1);
-document.getElementById('startMap2Btn').onclick=()=>startGame(2);
+document.getElementById('startBtn').onclick=()=>startGame();
 document.getElementById('camBtn').onclick=toggleCam;
 document.getElementById('wpnBtn').onclick=toggleWpn;
 { const fb=document.getElementById('fireBtn');
@@ -1464,44 +1349,25 @@ function templateFromMesh(mesh,targetWidth,targetHeight){
   result.add(copy); result.scale.setScalar(scale);
   return result;
 }
-let map2TreeTemplates=[];
-function makeMap2Tree(){
-  if(!map2TreeTemplates.length) return makeTree();
-  const model=map2TreeTemplates[(Math.random()*map2TreeTemplates.length)|0].clone(true);
-  model.userData.isMap2TreeModel=true;
-  return model;
-}
 function swapPropMesh(oldMesh,newMesh){
   if(!oldMesh) return;
   const parent=oldMesh.parent;
-  const inMap1=MAP1_OBJECTS.includes(oldMesh)||MAP1_SAVED.includes(oldMesh);
+  const inMap1=MAP1_OBJECTS.includes(oldMesh);
   if(!parent && !inMap1) return;
   if(parent) parent.add(newMesh);
   newMesh.position.copy(oldMesh.position);
   newMesh.rotation.copy(oldMesh.rotation);
   newMesh.scale.multiply(oldMesh.scale);
   if(parent) parent.remove(oldMesh);
-  [MAP1_OBJECTS,MAP1_SAVED].forEach(list=>{const i=list.indexOf(oldMesh);if(i>=0)list[i]=newMesh;});
-  [props,MAP1_PROPS].forEach(list=>{if(Array.isArray(list))list.forEach(p=>{if(p.mesh===oldMesh)p.mesh=newMesh;});});
-  [obstacles,MAP1_OBS].forEach(list=>{if(Array.isArray(list))list.forEach(o=>{if(o.prop && o.prop.mesh===oldMesh)o.prop.mesh=newMesh;});});
+  const i=MAP1_OBJECTS.indexOf(oldMesh); if(i>=0) MAP1_OBJECTS[i]=newMesh;
+  props.forEach(p=>{if(p.mesh===oldMesh)p.mesh=newMesh;});
+  obstacles.forEach(o=>{if(o.prop && o.prop.mesh===oldMesh)o.prop.mesh=newMesh;});
 }
 function addMap1Only(obj){
   MAP1_OBJECTS.push(obj);
-  if(MAP===1) scene.add(obj); else MAP1_SAVED.push(obj);
+  scene.add(obj);
 }
 const envLoader=new THREE.GLTFLoader();
-[
-  'araxhs-low-poly-5992.glb',
-  'araxhs-low-poly-6023.glb',
-  'araxhs-low-poly-6026.glb',
-  'araxhs-low-poly-6037.glb'
-].forEach(filename=>{
-  envLoader.load('file:///android_asset/models/'+filename,gltf=>{
-    const tree=normalizeModel(gltf.scene.clone(true),22,44);
-    tree.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
-    map2TreeTemplates.push(tree);
-  },undefined,e=>console.error(filename+' Harita 2 ağacı yüklenemedi',e));
-});
 envLoader.load('file:///android_asset/models/tree_low_poly_lowpoly.glb',gltf=>{
   const templates=[];
   gltf.scene.updateMatrixWorld(true);
@@ -1525,7 +1391,7 @@ envLoader.load('file:///android_asset/models/city_buildings_lowpoly_mobile.glb',
   buildingTemplate=templates[0];
   // Eski binalara ait bağımsız pencere/kapı instanced mesh'lerini kaldır.
   scene.remove(winMesh); scene.remove(doorMesh);
-  [MAP1_OBJECTS,MAP1_SAVED].forEach(list=>{for(let i=list.length-1;i>=0;i--)if(list[i]===winMesh||list[i]===doorMesh)list.splice(i,1);});
+  for(let i=MAP1_OBJECTS.length-1;i>=0;i--)if(MAP1_OBJECTS[i]===winMesh||MAP1_OBJECTS[i]===doorMesh)MAP1_OBJECTS.splice(i,1);
   buildingPlaceholders.forEach(item=>{
     const source=buildingTemplates[(Math.random()*buildingTemplates.length)|0];
     const n=source.clone(true);
@@ -1535,7 +1401,6 @@ envLoader.load('file:///android_asset/models/city_buildings_lowpoly_mobile.glb',
     const wasVisible=item.mesh.parent===scene;
     if(wasVisible) scene.add(n);
     const oi=MAP1_OBJECTS.indexOf(item.mesh); if(oi>=0) MAP1_OBJECTS[oi]=n;
-    const si=MAP1_SAVED.indexOf(item.mesh); if(si>=0) MAP1_SAVED[si]=n;
     if(item.mesh.parent) item.mesh.parent.remove(item.mesh);
     item.mesh=n;
     // Bina tabanına göre sabit çarpışma alanı; tank ve mermiler binanın içinden geçemez.
@@ -1557,7 +1422,6 @@ envLoader.load('file:///android_asset/models/pixellabs-fantasy-treehouse-5030.gl
     const wasVisible=item.mesh.parent===scene;
     if(wasVisible) scene.add(n);
     const oi=MAP1_OBJECTS.indexOf(item.mesh); if(oi>=0) MAP1_OBJECTS[oi]=n;
-    const si=MAP1_SAVED.indexOf(item.mesh); if(si>=0) MAP1_SAVED[si]=n;
     if(item.mesh.parent) item.mesh.parent.remove(item.mesh);
     item.mesh=n;
   });
@@ -1599,27 +1463,10 @@ envLoader.load('file:///android_asset/models/pixellabs-rock-garden-low.glb',gltf
       c.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
       addMap1Only(c);
       const wallObstacle={x,z,hw:43,hd:43,h:50};
-      if(MAP===1) obstacles.push(wallObstacle);
-      else if(Array.isArray(MAP1_OBS)) MAP1_OBS.push(wallObstacle);
+      obstacles.push(wallObstacle);
     }
   });
 },undefined,e=>{console.error('Pixellabs kaya modeli yüklenemedi',e); document.getElementById('msg').textContent='Pixellabs kaya modeli yüklenemedi: '+(e.message||e);});
-
-envLoader.load('file:///android_asset/models/mountain_forest_low_poly.glb',gltf=>{
-  map2MountainTemplate=gltf.scene;
-  // Optimize edilmis GLB'de normal verileri kaldirildi; Three.js normalleri yeniden hesaplar.
-  map2MountainTemplate.traverse(obj=>{
-    if(obj.isMesh && obj.geometry && !obj.geometry.attributes.normal){
-      obj.geometry.computeVertexNormals();
-    }
-  });
-  map2MountainTemplate.updateMatrixWorld(true);
-  // Model harita 2 acikken yuklenirse hemen ekle; degilse buildMap2 ekleyecek.
-  addMap2Mountain();
-},undefined,e=>{
-  console.error('Harita 2 dag modeli yuklenemedi',e);
-  document.getElementById('msg').textContent='Dag modeli yuklenemedi: '+(e.message||e);
-});
 
 const loadingOverlay=document.getElementById('overlay');
 loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">3D Tank Yükleniyor</h2><p>Yeni tank modeli hazırlanıyor. Lütfen bekleyin…</p>';
@@ -1627,9 +1474,8 @@ document.getElementById('msg').textContent='3D tank modeli yükleniyor…';
 try{
   envLoader.load('file:///android_asset/models/leopard1_oyuncu_paletli.glb',gltf=>{
     installTankModel(gltf);
-    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;"><button id="startBtn">Harita 1 (Şehir)</button><button id="startMap2Btn">Harita 2 (Dağ)</button></div>';
-    document.getElementById('startBtn').onclick=()=>startGame(1);
-    document.getElementById('startMap2Btn').onclick=()=>startGame(2);
+    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;justify-content:center;"><button id="startBtn">Oyuna Başla</button></div>';
+    document.getElementById('startBtn').onclick=()=>startGame();
     document.getElementById('msg').textContent='SOL: ileri / geri sürüş • SAĞ: taret sağ / sol • Ateş: TETİK';
     reset(); running=false; loop();
   },undefined,err=>{
