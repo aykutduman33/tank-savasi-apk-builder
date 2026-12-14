@@ -1313,6 +1313,33 @@ function buildTankRoot(source,noFlip=false){
     });
     if(mesh.material.length===1) mesh.material=mesh.material[0];
   });
+  // The Leopard 1 asset contains road wheels but no track belts.
+  const trackShape=new THREE.Shape();
+  const trackCenterY=0.57, trackCenterRear=-3.55, trackCenterFront=1.55;
+  const trackOuterRadius=0.55, trackInnerRadius=0.36;
+  trackShape.moveTo(trackCenterRear,trackCenterY-trackOuterRadius);
+  trackShape.lineTo(trackCenterFront,trackCenterY-trackOuterRadius);
+  trackShape.absarc(trackCenterFront,trackCenterY,trackOuterRadius,-Math.PI/2,Math.PI/2,false);
+  trackShape.lineTo(trackCenterRear,trackCenterY+trackOuterRadius);
+  trackShape.absarc(trackCenterRear,trackCenterY,trackOuterRadius,Math.PI/2,Math.PI*1.5,false);
+  const trackOpening=new THREE.Path();
+  trackOpening.moveTo(trackCenterFront,trackCenterY-trackInnerRadius);
+  trackOpening.lineTo(trackCenterRear,trackCenterY-trackInnerRadius);
+  trackOpening.absarc(trackCenterRear,trackCenterY,trackInnerRadius,-Math.PI/2,-Math.PI*1.5,true);
+  trackOpening.lineTo(trackCenterFront,trackCenterY+trackInnerRadius);
+  trackOpening.absarc(trackCenterFront,trackCenterY,trackInnerRadius,Math.PI/2,-Math.PI/2,true);
+  trackShape.holes.push(trackOpening);
+  const trackGeometry=new THREE.ExtrudeGeometry(trackShape,{depth:0.2,bevelEnabled:false,curveSegments:12});
+  trackGeometry.rotateY(Math.PI/2);
+  const trackMaterial=new THREE.MeshStandardMaterial({color:0x252825,roughness:0.95,metalness:0.08});
+  [1.3,-1.5].forEach(x=>{
+    const track=new THREE.Mesh(trackGeometry,trackMaterial);
+    track.name='track-belt';
+    track.position.x=x;
+    track.castShadow=true;
+    track.receiveShadow=true;
+    hull.add(track);
+  });
   // Taret kendi merkezi etrafında dönsün: dönme ekseni modelin tamamının değil taretin merkezi
   const HH2=bounds.max.y-bounds.min.y;
   root.updateMatrixWorld(true);
