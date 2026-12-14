@@ -358,7 +358,8 @@ function applyRockModel(group){
   const chosen=rockTemplates[(Math.random()*rockTemplates.length)|0];
   const clone=chosen.root.clone(true);
   const target=group.userData.rockTargetSize || new THREE.Vector3(20,12,20);
-  clone.scale.set(target.x/chosen.size.x,target.y/chosen.size.y,target.z/chosen.size.z);
+  const scale=Math.min(target.x/chosen.size.x,target.y/chosen.size.y,target.z/chosen.size.z);
+  clone.scale.setScalar(scale);
   clone.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
   group.add(clone);
   group.userData.usingNewRockModel=true;
@@ -1516,11 +1517,8 @@ envLoader.load('file:///android_asset/models/pixellabs-fantasy-treehouse-5030.gl
     item.mesh=n;
   });
 },undefined,e=>console.error('Fantasy treehouse modeli yüklenemedi',e));
-envLoader.load('file:///android_asset/models/free_layered_cliffs.glb',gltf=>{
-  const normalizedCliff=normalizeModel(gltf.scene.clone(true),72,46);
-  cliffTemplate=new THREE.Group();
-  cliffTemplate.add(normalizedCliff);
-  // GLB içindeki farklı kaya parçalarını varyant olarak kullan; her kaya ayrı boyutlandırılır.
+envLoader.load('file:///android_asset/models/pixellabs-rock-garden-low.glb',gltf=>{
+  // Use the Pixellabs rock for terrain rocks and the map-boundary rock formations.
   rockTemplates=[];
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(o=>{
@@ -1537,6 +1535,13 @@ envLoader.load('file:///android_asset/models/free_layered_cliffs.glb',gltf=>{
     piece.castShadow=true; piece.receiveShadow=true; root.add(piece);
     rockTemplates.push({root,size});
   });
+  if(rockTemplates.length){
+    const rock=rockTemplates[0];
+    const scale=Math.min(72/rock.size.x,46/rock.size.y,72/rock.size.z);
+    cliffTemplate=rock.root.clone(true);
+    cliffTemplate.scale.setScalar(scale);
+    cliffTemplate.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=false;}});
+  }
   allRockGroups.forEach(applyRockModel);
   // Harita sınırındaki kayalık duvarlar da yeni modelden üretilir ve çarpışma alanına sahiptir.
   const S=HALF+225, sides=[[1,0],[-1,0],[0,1],[0,-1]];
@@ -1553,7 +1558,7 @@ envLoader.load('file:///android_asset/models/free_layered_cliffs.glb',gltf=>{
       else if(Array.isArray(MAP1_OBS)) MAP1_OBS.push(wallObstacle);
     }
   });
-},undefined,e=>{console.error('Yeni kaya modeli yüklenemedi',e); document.getElementById('msg').textContent='Kaya modeli yüklenemedi: '+(e.message||e);});
+},undefined,e=>{console.error('Pixellabs kaya modeli yüklenemedi',e); document.getElementById('msg').textContent='Pixellabs kaya modeli yüklenemedi: '+(e.message||e);});
 
 envLoader.load('file:///android_asset/models/mountain_forest_low_poly.glb',gltf=>{
   map2MountainTemplate=gltf.scene;
