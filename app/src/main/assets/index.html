@@ -483,7 +483,10 @@ function makeTank(hullColor,turretColor,barrels,camo=false){
     const cloneMat=m=>{
       const q=m.clone();
       addTrackMap(q);
-      if(q.color) q.color.lerp(tint,strength);
+      if(q.color){
+        if(isTrackBelt) q.color.set(0xffffff);
+        else q.color.lerp(tint,strength);
+      }
       if(camo && isTrack){ q.metalness=Math.max(q.metalness||0,0.32); q.roughness=0.88; }
       else if(camo){ q.roughness=0.78; q.metalness=Math.min(q.metalness||0,0.22); }
       return q;
@@ -1297,7 +1300,15 @@ function buildTankRoot(source,noFlip=false){
   const content=new THREE.Group(); root.add(content);
   const hull=new THREE.Group(), pivot=new THREE.Group(), turret=new THREE.Group();
   content.add(hull); content.add(pivot); pivot.add(turret);
-  const meshes=[]; source.traverse(o=>{if(o.isMesh) meshes.push(o);});
+  const meshes=[], wheelBounds={left:new THREE.Box3(),right:new THREE.Box3()};
+  source.traverse(o=>{
+    if(!o.isMesh) return;
+    meshes.push(o);
+    if(/^wheel_(left|right)_/i.test(o.name)){
+      const side=/left/i.test(o.name)?'left':'right';
+      wheelBounds[side].union(new THREE.Box3().setFromObject(o));
+    }
+  });
   meshes.forEach(mesh=>{
     const b=new THREE.Box3().setFromObject(mesh);
     const c=b.getCenter(new THREE.Vector3());
@@ -1327,6 +1338,21 @@ function buildTankRoot(source,noFlip=false){
       return mat;
     });
     if(mesh.material.length===1) mesh.material=mesh.material[0];
+    if(/^track_(left|right)$/i.test(meshName)){
+      const side=/left/i.test(meshName)?'left':'right';
+      const beltWidth=b.getSize(new THREE.Vector3()).x;
+      const wheelWidth=wheelBounds[side].getSize(new THREE.Vector3()).x;
+      if(beltWidth>0 && wheelWidth>beltWidth){
+        const fit=wheelWidth*1.02/beltWidth;
+        const beltCenter=mesh.geometry.boundingBox?.getCenter(new THREE.Vector3());
+        if(beltCenter){
+          mesh.geometry=mesh.geometry.clone();
+          mesh.geometry.translate(-beltCenter.x,0,0);
+          mesh.geometry.scale(fit,1,1);
+          mesh.geometry.translate(beltCenter.x,0,0);
+        }
+      }
+    }
     if(/^wheel_(left|right)_/i.test(meshName)){
       const size=b.getSize(new THREE.Vector3());
       const wheelPivot=new THREE.Group();
