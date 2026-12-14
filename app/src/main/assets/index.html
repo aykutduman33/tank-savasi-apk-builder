@@ -463,9 +463,6 @@ function rebuildPlayer(){
   playerMesh=makeTank(0x4fbf3f,0x7cff6b,barrelsShown,true);
   playerMesh.userData.turretPivot.rotation.y=prevTurret;
   playerMesh.scale.setScalar(TS);
-  // zırh kalkanı: 5 vuruş emer, zırh yokken görünmez
-  const shield=new THREE.Mesh(new THREE.SphereGeometry(5.6,18,12),new THREE.MeshBasicMaterial({color:0x66ccff,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));
-  shield.position.y=2.8; shield.name='shield'; playerMesh.add(shield);
   playerMesh.rotation.y=prevHull;
   scene.add(playerMesh);
 }
@@ -609,7 +606,7 @@ function updateMuzzleFlashes(){
   });
 }
 
-// Patlama efekti: ate\u015f topu, \u015fok dalgas\u0131, savrulan par\u00e7alar ve y\u00fckselen duman
+// Patlama efekti: ateş topu ve şok dalgası
 function createExplosion(x,y,z,s=1){
   const g=new THREE.Group(); g.position.set(x,0,z); scene.add(g);
   const fireMat=new THREE.MeshBasicMaterial({color:0xff7a22,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false});
@@ -618,24 +615,7 @@ function createExplosion(x,y,z,s=1){
   const ball=new THREE.Mesh(new THREE.SphereGeometry(4*s,12,10),fireMat); ball.position.y=y; g.add(ball);
   const core=new THREE.Mesh(new THREE.SphereGeometry(2.2*s,10,8),coreMat); core.position.y=y; g.add(core);
   const ring=new THREE.Mesh(new THREE.RingGeometry(2*s,2.6*s,28),ringMat); ring.rotation.x=-Math.PI/2; ring.position.y=0.8; g.add(ring);
-  const debrisMats=[mat(0x3a2e24),mat(0x5a4a3a),fireMat];
-  const parts=[];
-  for(let i=0;i<16;i++){
-    const sz=(0.8+Math.random()*1.6)*s;
-    const m=new THREE.Mesh(new THREE.BoxGeometry(sz,sz,sz),debrisMats[i%3]);
-    m.position.set(0,y,0); m.castShadow=true; g.add(m);
-    const a=Math.random()*Math.PI*2, sp=(1.5+Math.random()*3)*s;
-    parts.push({m,vx:Math.cos(a)*sp,vy:2+Math.random()*4*s,vz:Math.sin(a)*sp});
-  }
-  const puffs=[];
-  for(let i=0;i<10;i++){
-    const pm=new THREE.MeshBasicMaterial({color:0x5a5a5a,transparent:true,opacity:0.7,depthWrite:false});
-    const p=new THREE.Mesh(new THREE.SphereGeometry(3*s,8,6),pm);
-    p.position.set((Math.random()-0.5)*6*s,y*0.8,(Math.random()-0.5)*6*s);
-    p.visible=false; g.add(p);
-    puffs.push({m:p,mat:pm,vx:(Math.random()-0.5)*0.3,vy:0.25+Math.random()*0.35,vz:(Math.random()-0.5)*0.3,delay:Math.floor(Math.random()*8)});
-  }
-  explosions.push({g,ball,core,ring,fireMat,coreMat,ringMat,parts,puffs,age:0,s});
+  explosions.push({g,ball,core,ring,fireMat,coreMat,ringMat,age:0,s});
 }
 function updateExplosions(){
   explosions=explosions.filter(ex=>{
@@ -647,20 +627,6 @@ function updateExplosions(){
     ex.coreMat.opacity=Math.max(0,1-t*1.8);
     ex.ring.scale.setScalar(1+t*9);
     ex.ringMat.opacity=Math.max(0,0.8*(1-t*1.5));
-    ex.parts.forEach(p=>{
-      p.m.position.x+=p.vx; p.m.position.z+=p.vz;
-      p.m.position.y+=p.vy; p.vy-=0.35;
-      if(p.m.position.y<=0.5*ex.s){ p.m.position.y=0.5*ex.s; p.vy*=-0.4; p.vx*=0.6; p.vz*=0.6; }
-      p.m.rotation.x+=0.2; p.m.rotation.z+=0.15;
-    });
-    ex.puffs.forEach(p=>{
-      if(ex.age<p.delay) return;
-      p.m.visible=true;
-      const k=Math.min(1,(ex.age-p.delay)/60);
-      p.m.position.x+=p.vx; p.m.position.z+=p.vz; p.m.position.y+=p.vy;
-      p.m.scale.setScalar(1+k*2.5);
-      p.mat.opacity=0.7*(1-k);
-    });
     if(ex.age>=60){ scene.remove(ex.g); disposeObj(ex.g); return false; }
     return true;
   });
@@ -915,12 +881,6 @@ function update(now=performance.now()){
   playerMesh.position.set(player.x,groundY(player.x,player.z),player.z);
   animateTankTracks(playerMesh,forwardSpeed,playerBody.angularVelocity.y,dt);
   if(barrelsNow()!==barrelsShown) rebuildPlayer();
-
-  // kalkan görselliği: ztırken hafif parlar, vuruşta belirginleşir
-  { const sh=playerMesh.getObjectByName('shield');
-    if(sh){ const base=(player.armor>0)?0.14+0.05*Math.sin(performance.now()*0.006):0;
-      sh.material.opacity=base+((player.flash||0)>0?0.35:0);
-      if((player.flash||0)>0) player.flash--; } }
   // ateş: gövde + taret açısının toplamı yönünde
   // ateş: ana silah yavaş ve güçlü, makineli hızlı ve hafif
   const WPN=weapon===0?{rate:26,kind:0}:{rate:6,kind:1};
@@ -962,7 +922,7 @@ function update(now=performance.now()){
     }
   });
   eBullets.forEach(b=>{
-    if(!b.dead && Math.abs(b.x-player.x)<6 && Math.abs(b.z-player.z)<8){ if(player.armor>0){ player.armor--; player.flash=12; } else player.hp-=8; b.dead=true; createExplosion(player.x,10,player.z,player.armor>=0?0.9:0.5); }
+    if(!b.dead && Math.abs(b.x-player.x)<6 && Math.abs(b.z-player.z)<8){ if(player.armor>0){ player.armor--; } else player.hp-=8; b.dead=true; createExplosion(player.x,10,player.z,player.armor>=0?0.9:0.5); }
   });
   enemies.forEach(e=>{
     if(Math.abs(e.x-player.x)<e.w/2+6 && Math.abs(e.z-player.z)<e.d/2+8) player.hp-=0.6;
