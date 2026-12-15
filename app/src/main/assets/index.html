@@ -89,13 +89,26 @@
 import * as CANNON from 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 const W=innerWidth, H=innerHeight;
 const renderer=new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
-const maxRenderDpr=Math.min(devicePixelRatio||1,1.25);
-const minRenderDpr=Math.min(maxRenderDpr,0.65);
-let renderDpr=Math.min(maxRenderDpr,1);
-renderer.setSize(W,H); renderer.setPixelRatio(renderDpr);
+// ULTRA + ADAPTIVE: 1.5 DPR üst sınırı, düşük cihazlarda otomatik çözünürlük azaltma.
+const maxRenderDpr=Math.min(devicePixelRatio||1,1.5);
+const minRenderDpr=Math.min(maxRenderDpr,0.70);
+let renderDpr=Math.min(maxRenderDpr,1.15);
+renderer.setPixelRatio(renderDpr);
+renderer.setSize(W,H);
+// Three.js r128 renk çıktısı ve ton eşleme: daha dengeli PBR görünümü.
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.12;
 // Mobil cihazlarda GPU yükünü azaltmak için gerçek zamanlı gölgeler kapalı.
 renderer.shadowMap.enabled=false;
 document.getElementById('stage').prepend(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost',e=>{
+  e.preventDefault();
+  document.getElementById('msg').textContent='Grafik belleği geçici olarak durdu. Sayfayı yeniden yükleyerek devam edebilirsin.';
+});
+renderer.domElement.addEventListener('webglcontextrestored',()=>{
+  document.getElementById('msg').textContent='Grafik motoru yeniden başlatıldı.';
+});
 const perfStats=document.getElementById('perfStats');
 const aimReticle=document.getElementById('aimReticle');
 const perfStatsWindow={startedAt:performance.now(),frames:0};
@@ -994,31 +1007,33 @@ function loop(now=0){
     else rc.style.display='none';
   }
   skyMesh.position.copy(camera.position);
-  if(!lastRenderAt || now-lastRenderAt>=33){
-    renderer.render(scene,camera);
-    lastRenderAt=now;
-    perfStatsWindow.frames++;
-    const elapsed=now-perfStatsWindow.startedAt;
-    if(elapsed>=500){
-      const fps=Math.round(perfStatsWindow.frames*1000/elapsed);
-      const info=renderer.info.render;
-      if(running && fps<22 && renderDpr>minRenderDpr){
-        renderDpr=Math.max(minRenderDpr,renderDpr-0.15);
+  // Render every animation frame; the former 33 ms gate capped the game at ~30 FPS.
+  renderer.render(scene,camera);
+  lastRenderAt=now;
+  perfStatsWindow.frames++;
+  const elapsed=now-perfStatsWindow.startedAt;
+  if(elapsed>=750){
+    const fps=Math.round(perfStatsWindow.frames*1000/elapsed);
+    const info=renderer.info.render;
+    // Hysteresis avoids resolution oscillation: protect 30 FPS, recover toward 60 FPS.
+    if(running && fps<28 && renderDpr>minRenderDpr){
+      renderDpr=Math.max(minRenderDpr,renderDpr-0.12);
+      renderer.setPixelRatio(renderDpr);
+      renderer.setSize(innerWidth,innerHeight,false);
+      fastPerfSamples=0;
+    } else if(running && fps>48 && renderDpr<maxRenderDpr){
+      if(++fastPerfSamples>=3){
+        renderDpr=Math.min(maxRenderDpr,renderDpr+0.05);
         renderer.setPixelRatio(renderDpr);
-        fastPerfSamples=0;
-      } else if(running && fps>=29 && renderDpr<maxRenderDpr){
-        if(++fastPerfSamples>=4){
-          renderDpr=Math.min(maxRenderDpr,renderDpr+0.05);
-          renderer.setPixelRatio(renderDpr);
-          fastPerfSamples=0;
-        }
-      } else {
+        renderer.setSize(innerWidth,innerHeight,false);
         fastPerfSamples=0;
       }
-      perfStats.textContent=`FPS ${fps} | Calls ${info.calls} | Tri ${(info.triangles/1000).toFixed(1)}k | DPR ${renderer.getPixelRatio().toFixed(2)} | Shadows OFF`;
-      perfStatsWindow.frames=0;
-      perfStatsWindow.startedAt=now;
+    } else {
+      fastPerfSamples=0;
     }
+    perfStats.textContent=`FPS ${fps} | Calls ${info.calls} | Tri ${(info.triangles/1000).toFixed(1)}k | DPR ${renderer.getPixelRatio().toFixed(2)} | ULTRA / ADAPTIVE`;
+    perfStatsWindow.frames=0;
+    perfStatsWindow.startedAt=now;
   }
   requestAnimationFrame(loop);
 }
@@ -1191,7 +1206,10 @@ const loadingOverlay=document.getElementById('overlay');
 loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">3D Tank Yükleniyor</h2><p>Yeni tank modeli hazırlanıyor. Lütfen bekleyin…</p>';
 document.getElementById('msg').textContent='3D tank modeli yükleniyor…';
 try{
-  envLoader.load('file:///android_asset/models/leopard1_oyuncu_paletli.glb',gltf=>{
+  const tankModelUrl=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
+  ? 'file:///android_asset/models/leopard1_oyuncu_paletli.glb'
+  : new URL('models/leopard1_oyuncu_paletli.glb',location.href).href;
+envLoader.load(tankModelUrl,gltf=>{
     installTankModel(gltf);
     loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;justify-content:center;"><button id="startBtn">Oyuna Başla</button></div>';
     document.getElementById('startBtn').onclick=()=>startGame();
