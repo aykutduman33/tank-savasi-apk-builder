@@ -96,7 +96,7 @@ let renderDpr=Math.min(maxRenderDpr,1.15);
 renderer.setPixelRatio(renderDpr);
 renderer.setSize(W,H);
 // Three.js r128 renk çıktısı ve ton eşleme: daha dengeli PBR görünümü.
-renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.outputEncoding=THREE.LinearEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure=1.0;
 // Mobil cihazlarda GPU yükünü azaltmak için gerçek zamanlı gölgeler kapalı.
