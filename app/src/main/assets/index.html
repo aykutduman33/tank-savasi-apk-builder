@@ -91,14 +91,14 @@ const W=innerWidth, H=innerHeight;
 const renderer=new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
 // ULTRA + ADAPTIVE: 1.5 DPR üst sınırı, düşük cihazlarda otomatik çözünürlük azaltma.
 const maxRenderDpr=Math.min(devicePixelRatio||1,1.5);
-const minRenderDpr=Math.min(maxRenderDpr,0.70);
+const minRenderDpr=Math.min(maxRenderDpr,0.85);
 let renderDpr=Math.min(maxRenderDpr,1.15);
 renderer.setPixelRatio(renderDpr);
 renderer.setSize(W,H);
 // Three.js r128 renk çıktısı ve ton eşleme: daha dengeli PBR görünümü.
 renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure=1.12;
+renderer.toneMappingExposure=1.0;
 // Mobil cihazlarda GPU yükünü azaltmak için gerçek zamanlı gölgeler kapalı.
 renderer.shadowMap.enabled=false;
 document.getElementById('stage').prepend(renderer.domElement);
@@ -130,12 +130,12 @@ skyGeo.setAttribute('color',new THREE.Float32BufferAttribute(skyCols,3));
 const skyMesh=new THREE.Mesh(skyGeo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false}));
 skyMesh.frustumCulled=false;
 scene.add(skyMesh);
-scene.fog=new THREE.Fog(0xbfe3ff,320,850);
+scene.fog=new THREE.Fog(0xbfe3ff,520,880);
 const camera=new THREE.PerspectiveCamera(55,W/H,1,900);
 window.addEventListener('resize',()=>{ const w=innerWidth,h=innerHeight; renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix(); });
 
-scene.add(new THREE.HemisphereLight(0xffffff,0x4a5a3a,1.5));
-scene.add(new THREE.AmbientLight(0xffffff,0.45));
+scene.add(new THREE.HemisphereLight(0xffffff,0x4a5a3a,1.1));
+scene.add(new THREE.AmbientLight(0xffffff,0.28));
 const sun=new THREE.DirectionalLight(0xfff4e0,1.35);
 sun.position.set(240,420,-300); sun.castShadow=false;
 sun.shadow.mapSize.set(1024,1024);
