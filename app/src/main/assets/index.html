@@ -186,6 +186,14 @@ const MAP_MODE=(localStorage.getItem('ts_map_mode')==='procedural')?'procedural'
 // Gerçek GLB haritası için zemin ve fiziksel çarpışma sorguları.
 let cityCollisionRoot=null;
 const cityRaycaster=new THREE.Raycaster();
+// Tekrarlanan zemin sorgularını önbelleğe al; hareket sırasında aynı bölgeyi
+// her karede yeniden taramak mobil cihazlarda gereksiz CPU yükü oluşturuyordu.
+const cityGroundCache=new Map();
+const CITY_GROUND_CELL=4;
+const _cityGroundOrigin=new THREE.Vector3();
+const _cityGroundDown=new THREE.Vector3(0,-1,0);
+const _cityWallOrigin=new THREE.Vector3();
+const _cityWallDirection=new THREE.Vector3();
 
 // ŞEHİR: kesişim noktaları arasında caddeler, caddelerin arasında bloklar
 const CELL=104, STREET=44, N=5, HALF=N*CELL, BS=CELL-STREET;
@@ -201,40 +209,63 @@ function terrainH(x,z){
   const plain=0.35+0.65*Math.abs(Math.sin(x*0.0023+z*0.0017)); // düzlük ve tepe bölgeleri
   return Math.max(0.2,edge*plain*(4.5*Math.sin(x*0.011+0.7)*Math.cos(z*0.013-0.4)+2.2*Math.sin((x+z)*0.021)+1.2*Math.cos(x*0.033-z*0.017)));
 }
-// Tankın zemin yüksekliği: gövdenin dört köşesindeki en yüksek nokta (içine çökmeyi önler)
+// Tankın zemin yüksekliği: beş noktadan örnekle ve sonucu 4 metrelik hücrelerde
+// kısa süreli değil, harita sabit kaldığı sürece sakla. Önbellek sınırlıdır.
 function groundY(x,z){
   const r=12;
   if(MAP_MODE==='city' && cityCollisionRoot){
+    const gx=Math.round(x/CITY_GROUND_CELL)*CITY_GROUND_CELL;
+    const gz=Math.round(z/CITY_GROUND_CELL)*CITY_GROUND_CELL;
+    const key=(gx/CITY_GROUND_CELL)+','+(gz/CITY_GROUND_CELL);
+    const cached=cityGroundCache.get(key);
+    if(cached!==undefined) return cached;
     const samples=[[0,0],[-r,-r],[r,-r],[-r,r],[r,r]];
     let highest=-Infinity;
-    for(const [ox,oz] of samples){
-      cityRaycaster.set(new THREE.Vector3(x+ox,2000,z+oz),new THREE.Vector3(0,-1,0));
+    for(let i=0;i<samples.length;i++){
+      const ox=samples[i][0], oz=samples[i][1];
+      _cityGroundOrigin.set(gx+ox,2000,gz+oz);
+      cityRaycaster.set(_cityGroundOrigin,_cityGroundDown);
+      cityRaycaster.far=4000;
       const hits=cityRaycaster.intersectObject(cityCollisionRoot,true);
       if(hits.length){
-        // Aynı dikey çizgideki en alçak yüzey, yol/zemin seviyesidir.
         let y=Infinity;
-        for(const hit of hits) if(hit.point.y<y) y=hit.point.y;
+        for(let j=0;j<hits.length;j++) if(hits[j].point.y<y) y=hits[j].point.y;
         highest=Math.max(highest,y);
       }
     }
-    if(Number.isFinite(highest)) return highest+0.65;
+    cityRaycaster.far=Infinity;
+    if(Number.isFinite(highest)){
+      const result=highest+0.65;
+      if(cityGroundCache.size>=768) cityGroundCache.delete(cityGroundCache.keys().next().value);
+      cityGroundCache.set(key,result);
+      return result;
+    }
   }
   return Math.max(terrainH(x-r,z-r),terrainH(x+r,z-r),terrainH(x-r,z+r),terrainH(x+r,z+r))+0.5;
 }
 
-// Tank gövdesinin çevresinden içeri doğru ışın göndererek GLB duvarlarını yakala.
-// Yol yüzeyleri yatay olduğu için bu yatay ışınlardan etkilenmez.
+// GLB duvarlarını tankın çevresinden kontrol et. Önceki sürüm her hareket
+// ekseninde 36 yatay ışın ve her ışında tekrar zemin taraması yapıyordu.
+// İki yükseklikte sekiz yön kullanarak aynı duvar kontrolünü çok daha az
+// sorguyla yap; yol yüzeyleri yatay olduğundan bu seviyelerde duvar sayılır.
 function cityBlockedAt(x,z){
   if(MAP_MODE!=='city' || !cityCollisionRoot) return false;
   const radius=20, limit=13.5;
-  for(const yOffset of [4,10,16]){
-    for(let i=0;i<12;i++){
-      const a=i*Math.PI/6, dx=Math.cos(a), dz=Math.sin(a);
-      const origin=new THREE.Vector3(x+dx*radius,groundY(x,z)+yOffset,z+dz*radius);
-      cityRaycaster.set(origin,new THREE.Vector3(-dx,0,-dz));
+  const baseY=groundY(x,z);
+  const heights=[4,12];
+  for(let h=0;h<heights.length;h++){
+    const y=baseY+heights[h];
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4, dx=Math.cos(a), dz=Math.sin(a);
+      _cityWallOrigin.set(x+dx*radius,y,z+dz*radius);
+      _cityWallDirection.set(-dx,0,-dz);
+      cityRaycaster.set(_cityWallOrigin,_cityWallDirection);
       cityRaycaster.far=radius;
       const hits=cityRaycaster.intersectObject(cityCollisionRoot,true);
-      if(hits.length && hits[0].distance<limit){ cityRaycaster.far=Infinity; return true; }
+      if(hits.length && hits[0].distance<limit){
+        cityRaycaster.far=Infinity;
+        return true;
+      }
     }
   }
   cityRaycaster.far=Infinity;
@@ -402,6 +433,7 @@ if(MAP_MODE==='procedural'){
       cityLoader.parse(combined.buffer,'',gltf=>{
         const cityRoot=gltf.scene;
         cityCollisionRoot=cityRoot;
+        cityGroundCache.clear();
         const CITY_SCALE=0.026249;
         cityRoot.scale.set(CITY_SCALE,CITY_SCALE,CITY_SCALE);
         cityRoot.position.set(-533.22,9.3,-649.53);
