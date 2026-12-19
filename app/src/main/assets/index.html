@@ -182,7 +182,7 @@ function disposeObj(obj){
 }
 
 // Harita modu: 'procedural' (uretilen sehir) veya 'city' (gercek GLB sehir haritasi)
-const MAP_MODE=(localStorage.getItem('ts_map_mode')==='city')?'city':'procedural';
+const MAP_MODE=(localStorage.getItem('ts_map_mode')==='procedural')?'procedural':'city';
 // Gerçek GLB haritası için zemin ve fiziksel çarpışma sorguları.
 let cityCollisionRoot=null;
 const cityRaycaster=new THREE.Raycaster();
