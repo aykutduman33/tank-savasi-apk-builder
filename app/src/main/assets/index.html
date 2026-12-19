@@ -283,7 +283,7 @@ if(MAP_MODE==='procedural'){
     const grassA=new THREE.Color(0x355f32), grassB=new THREE.Color(0x526d3b);
     for(let k=0;k<pos.count;k++){
       const x=pos.getX(k), z=pos.getZ(k);
-      pos.setY(k,terrainH(x,z)-0.02);
+      pos.setY(k,0.04);
       const variation=0.5+0.5*Math.sin(x*0.035)*Math.cos(z*0.029);
       col.copy(grassA).lerp(grassB,variation*0.35);
       colors.push(col.r,col.g,col.b);
@@ -299,13 +299,13 @@ if(MAP_MODE==='procedural'){
     const shoulderMat=new THREE.MeshStandardMaterial({color:0x77766c,roughness:1});
     for(let i=-N;i<=N;i++){
       const roadV=new THREE.Mesh(new THREE.PlaneGeometry(STREET,size),roadMat);
-      roadV.rotation.x=-Math.PI/2; roadV.position.set(i*CELL,0.28,0); scene.add(roadV);
+      roadV.rotation.x=-Math.PI/2; roadV.position.set(i*CELL,0.16,0); scene.add(roadV);
       const roadH=new THREE.Mesh(new THREE.PlaneGeometry(size,STREET),roadMat);
-      roadH.rotation.x=-Math.PI/2; roadH.position.set(0,0.29,i*CELL); scene.add(roadH);
+      roadH.rotation.x=-Math.PI/2; roadH.position.set(0,0.17,i*CELL); scene.add(roadH);
       const shoulderV=new THREE.Mesh(new THREE.PlaneGeometry(STREET+7,size),shoulderMat);
-      shoulderV.rotation.x=-Math.PI/2; shoulderV.position.set(i*CELL,0.22,0); scene.add(shoulderV);
+      shoulderV.rotation.x=-Math.PI/2; shoulderV.position.set(i*CELL,0.12,0); scene.add(shoulderV);
       const shoulderH=new THREE.Mesh(new THREE.PlaneGeometry(size,STREET+7),shoulderMat);
-      shoulderH.rotation.x=-Math.PI/2; shoulderH.position.set(0,0.23,i*CELL); scene.add(shoulderH);
+      shoulderH.rotation.x=-Math.PI/2; shoulderH.position.set(0,0.13,i*CELL); scene.add(shoulderH);
     }
 
     // Dusuk poligonlu binalar ve agaclar
@@ -314,15 +314,15 @@ if(MAP_MODE==='procedural'){
       const bw=BS*0.48, bd=BS*0.48;
       const h=18+((i*17+j*11+1000)%4)*7;
       const building=box(bw,h,bd,((i+j)&1)?0x77766e:0x8a8173,cx,0,cz);
-      building.position.y+=h*0.5;
+      building.position.y=h*0.5;
       scene.add(building);
-      const roof=box(bw+2,2,bd+2,0x494b49,cx,h,cz); scene.add(roof);
+      const roof=box(bw+2,2,bd+2,0x494b49,cx,h,cz); roof.position.y=h+1; scene.add(roof);
       for(let t=0;t<3;t++){
         const tx=cx+(t-1)*18, tz=cz+bd*0.65;
         const trunk=new THREE.Mesh(new THREE.CylinderGeometry(1.1,1.5,6,5),new THREE.MeshStandardMaterial({color:0x59452e}));
-        trunk.position.set(tx,terrainH(tx,tz)+3,tz); scene.add(trunk);
+        trunk.position.set(tx,3.1,tz); scene.add(trunk);
         const crown=new THREE.Mesh(new THREE.ConeGeometry(5.5,13,6),new THREE.MeshStandardMaterial({color:0x28502b,roughness:1}));
-        crown.position.set(tx,terrainH(tx,tz)+12,tz); scene.add(crown);
+        crown.position.set(tx,12.5,tz); scene.add(crown);
       }
     }
     console.warn('Gercek sehir haritasi yuklenemedi; yedek savas alani etkinlestirildi.');
