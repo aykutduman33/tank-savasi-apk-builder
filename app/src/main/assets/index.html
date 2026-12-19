@@ -267,6 +267,67 @@ if(MAP_MODE==='procedural'){
   flatGround.position.y=-0.05; flatGround.receiveShadow=true;
   scene.add(flatGround);
 
+  // Gercek sehir dosyalari yuklenemezse bos gri duzlem gostermek yerine
+  // mobil cihazlarda da hafif calisan, gorunur bir yedek savas alani olustur.
+  let cityFallbackBuilt=false;
+  function buildCityFallback(){
+    if(cityFallbackBuilt) return;
+    cityFallbackBuilt=true;
+    flatGround.material.color.setHex(0x385b35);
+    flatGround.material.needsUpdate=true;
+
+    const size=2*(HALF+360), seg=96;
+    const geo=new THREE.PlaneGeometry(size,size,seg,seg);
+    geo.rotateX(-Math.PI/2);
+    const pos=geo.attributes.position, colors=[], col=new THREE.Color();
+    const grassA=new THREE.Color(0x355f32), grassB=new THREE.Color(0x526d3b);
+    for(let k=0;k<pos.count;k++){
+      const x=pos.getX(k), z=pos.getZ(k);
+      pos.setY(k,terrainH(x,z)-0.02);
+      const variation=0.5+0.5*Math.sin(x*0.035)*Math.cos(z*0.029);
+      col.copy(grassA).lerp(grassB,variation*0.35);
+      colors.push(col.r,col.g,col.b);
+    }
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    geo.computeVertexNormals();
+    const fallbackTerrain=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));
+    fallbackTerrain.receiveShadow=true;
+    scene.add(fallbackTerrain);
+
+    // Yol agi ve kavsaklar
+    const roadMat=new THREE.MeshStandardMaterial({color:0x45494a,roughness:1});
+    const shoulderMat=new THREE.MeshStandardMaterial({color:0x77766c,roughness:1});
+    for(let i=-N;i<=N;i++){
+      const roadV=new THREE.Mesh(new THREE.PlaneGeometry(STREET,size),roadMat);
+      roadV.rotation.x=-Math.PI/2; roadV.position.set(i*CELL,0.28,0); scene.add(roadV);
+      const roadH=new THREE.Mesh(new THREE.PlaneGeometry(size,STREET),roadMat);
+      roadH.rotation.x=-Math.PI/2; roadH.position.set(0,0.29,i*CELL); scene.add(roadH);
+      const shoulderV=new THREE.Mesh(new THREE.PlaneGeometry(STREET+7,size),shoulderMat);
+      shoulderV.rotation.x=-Math.PI/2; shoulderV.position.set(i*CELL,0.22,0); scene.add(shoulderV);
+      const shoulderH=new THREE.Mesh(new THREE.PlaneGeometry(size,STREET+7),shoulderMat);
+      shoulderH.rotation.x=-Math.PI/2; shoulderH.position.set(0,0.23,i*CELL); scene.add(shoulderH);
+    }
+
+    // Dusuk poligonlu binalar ve agaclar
+    for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
+      const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
+      const bw=BS*0.48, bd=BS*0.48;
+      const h=18+((i*17+j*11+1000)%4)*7;
+      const building=box(bw,h,bd,((i+j)&1)?0x77766e:0x8a8173,cx,0,cz);
+      building.position.y+=h*0.5;
+      scene.add(building);
+      const roof=box(bw+2,2,bd+2,0x494b49,cx,h,cz); scene.add(roof);
+      for(let t=0;t<3;t++){
+        const tx=cx+(t-1)*18, tz=cz+bd*0.65;
+        const trunk=new THREE.Mesh(new THREE.CylinderGeometry(1.1,1.5,6,5),new THREE.MeshStandardMaterial({color:0x59452e}));
+        trunk.position.set(tx,terrainH(tx,tz)+3,tz); scene.add(trunk);
+        const crown=new THREE.Mesh(new THREE.ConeGeometry(5.5,13,6),new THREE.MeshStandardMaterial({color:0x28502b,roughness:1}));
+        crown.position.set(tx,terrainH(tx,tz)+12,tz); scene.add(crown);
+      }
+    }
+    console.warn('Gercek sehir haritasi yuklenemedi; yedek savas alani etkinlestirildi.');
+  }
+
   const cityLoader=new THREE.GLTFLoader();
   const CITY_PART_COUNT=9;
   const cityPartsBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
@@ -296,9 +357,10 @@ if(MAP_MODE==='procedural'){
           }
         });
         scene.add(cityRoot);
-      },err=>{ console.error('Sehir haritasi parse edilemedi:',err); });
+      },err=>{ console.error('Sehir haritasi parse edilemedi:',err); buildCityFallback(); });
     }catch(err){
       console.error('Sehir haritasi (city_map parcalari) yuklenemedi:',err);
+      buildCityFallback();
     }
   })();
 }
