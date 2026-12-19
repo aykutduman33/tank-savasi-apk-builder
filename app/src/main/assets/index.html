@@ -365,6 +365,25 @@ if(MAP_MODE==='procedural'){
     console.warn('Gercek sehir haritasi yuklenemedi; yedek savas alani etkinlestirildi.');
   }
 
+  function readCityPart(url,partName){
+    return new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open('GET',url,true);
+      xhr.responseType='arraybuffer';
+      xhr.timeout=45000;
+      xhr.onload=()=>{
+        const ok=(xhr.status>=200&&xhr.status<300)||xhr.status===0;
+        if(!ok||!xhr.response||xhr.response.byteLength===0){
+          reject(new Error('Harita parcasi okunamadi: '+partName+' (HTTP '+xhr.status+')'));
+          return;
+        }
+        resolve(xhr.response);
+      };
+      xhr.onerror=()=>reject(new Error('Harita dosyasina erisilemiyor: '+partName));
+      xhr.ontimeout=()=>reject(new Error('Harita parcasi zaman asimina ugradi: '+partName));
+      xhr.send();
+    });
+  }
   const cityLoader=new THREE.GLTFLoader();
   const CITY_PART_COUNT=9;
   const cityPartsBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
@@ -375,9 +394,7 @@ if(MAP_MODE==='procedural'){
       const buffers=[];
       for(let i=0;i<CITY_PART_COUNT;i++){
         const partName='city_map.part'+String(i).padStart(2,'0')+'.bin';
-        const res=await fetch(cityPartsBase+partName);
-        if(!res.ok) throw new Error('Parca alinamadi: '+partName+' ('+res.status+')');
-        buffers.push(await res.arrayBuffer());
+        buffers.push(await readCityPart(cityPartsBase+partName,partName));
       }
       let total=0; buffers.forEach(b=>{ total+=b.byteLength; });
       const combined=new Uint8Array(total);
