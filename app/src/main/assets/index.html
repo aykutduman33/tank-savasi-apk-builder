@@ -181,6 +181,9 @@ function disposeObj(obj){
   obj.traverse(o=>{ if(o.geometry && !o.geometry.userData.keepTankGeometry) o.geometry.dispose(); if(o.material) { if(Array.isArray(o.material)) o.material.forEach(m=>m.dispose()); else o.material.dispose(); } });
 }
 
+// Harita modu: 'procedural' (uretilen sehir) veya 'city' (gercek GLB sehir haritasi)
+const MAP_MODE=(localStorage.getItem('ts_map_mode')==='city')?'city':'procedural';
+
 // ŞEHİR: kesişim noktaları arasında caddeler, caddelerin arasında bloklar
 const CELL=104, STREET=44, N=5, HALF=N*CELL, BS=CELL-STREET;
 let obstacles=[]; let props=[];
@@ -228,33 +231,59 @@ function removePhysicsBody(body){
   if(body) physicsWorld.removeBody(body);
 }
 
-const TSIZE=2*(HALF+360), TSEG=160;
-const tGeo=new THREE.PlaneGeometry(TSIZE,TSIZE,TSEG,TSEG); tGeo.rotateX(-Math.PI/2);
-const tPos=tGeo.attributes.position, tCols=[], tc=new THREE.Color(), roadCol=new THREE.Color(0x2a2d2a), grassCol=new THREE.Color(0x2f5a2a);
-for(let k=0;k<tPos.count;k++){
-  const x=tPos.getX(k), z=tPos.getZ(k);
-  tPos.setY(k,terrainH(x,z));
-  const rx=Math.abs(x-Math.round(x/CELL)*CELL), rz=Math.abs(z-Math.round(z/CELL)*CELL);
-  const road=Math.min(rx,rz)<STREET/2 && Math.abs(x)<=HALF+30 && Math.abs(z)<=HALF+30;
-  tc.copy(road?roadCol:grassCol); tCols.push(tc.r,tc.g,tc.b);
-}
-tGeo.setAttribute('color',new THREE.Float32BufferAttribute(tCols,3));
-tGeo.computeVertexNormals();
-const terrain=new THREE.Mesh(tGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9}));
-terrain.receiveShadow=true; scene.add(terrain);
-
-for(let i=-N;i<=N;i++){
-  for(let j=-N;j<N;j++){
-    const m=(j+0.5)*CELL;
-    scene.add(box(2,0.14,12,0xffe16b,i*CELL,0.13,m));
-    scene.add(box(12,0.14,2,0xffe16b,m,0.13,i*CELL));
+if(MAP_MODE==='procedural'){
+  const TSIZE=2*(HALF+360), TSEG=160;
+  const tGeo=new THREE.PlaneGeometry(TSIZE,TSIZE,TSEG,TSEG); tGeo.rotateX(-Math.PI/2);
+  const tPos=tGeo.attributes.position, tCols=[], tc=new THREE.Color(), roadCol=new THREE.Color(0x2a2d2a), grassCol=new THREE.Color(0x2f5a2a);
+  for(let k=0;k<tPos.count;k++){
+    const x=tPos.getX(k), z=tPos.getZ(k);
+    tPos.setY(k,terrainH(x,z));
+    const rx=Math.abs(x-Math.round(x/CELL)*CELL), rz=Math.abs(z-Math.round(z/CELL)*CELL);
+    const road=Math.min(rx,rz)<STREET/2 && Math.abs(x)<=HALF+30 && Math.abs(z)<=HALF+30;
+    tc.copy(road?roadCol:grassCol); tCols.push(tc.r,tc.g,tc.b);
   }
-}
+  tGeo.setAttribute('color',new THREE.Float32BufferAttribute(tCols,3));
+  tGeo.computeVertexNormals();
+  const terrain=new THREE.Mesh(tGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9}));
+  terrain.receiveShadow=true; scene.add(terrain);
 
-for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
-  const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
-  const color=Math.random()<0.85?0x2f6a2c:0x5a5f58;
-  scene.add(box(BS-4,0.3,BS-4,color,cx,0.15,cz));
+  for(let i=-N;i<=N;i++){
+    for(let j=-N;j<N;j++){
+      const m=(j+0.5)*CELL;
+      scene.add(box(2,0.14,12,0xffe16b,i*CELL,0.13,m));
+      scene.add(box(12,0.14,2,0xffe16b,m,0.13,i*CELL));
+    }
+  }
+
+  for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
+    const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
+    const color=Math.random()<0.85?0x2f6a2c:0x5a5f58;
+    scene.add(box(BS-4,0.3,BS-4,color,cx,0.15,cz));
+  }
+} else {
+  // Harita 2: gercek sehir haritasi (GLB modelin kendisi haritanin kendisi olarak yukleniyor, uzerine nesne olarak eklenmiyor)
+  const flatGeo=new THREE.PlaneGeometry(2*(HALF+360),2*(HALF+360),4,4); flatGeo.rotateX(-Math.PI/2);
+  const flatGround=new THREE.Mesh(flatGeo,new THREE.MeshStandardMaterial({color:0x202024,roughness:1}));
+  flatGround.position.y=-0.05; flatGround.receiveShadow=true;
+  scene.add(flatGround);
+
+  const cityLoader=new THREE.GLTFLoader();
+  const cityMapUrl=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
+    ? 'file:///android_asset/models/city_map.glb'
+    : new URL('models/city_map.glb',location.href).href;
+  cityLoader.load(cityMapUrl,gltf=>{
+    const cityRoot=gltf.scene;
+    const CITY_SCALE=0.026249;
+    cityRoot.scale.set(CITY_SCALE,CITY_SCALE,CITY_SCALE);
+    cityRoot.position.set(-533.22,9.3,-649.53);
+    cityRoot.traverse(o=>{
+      if(o.isMesh){
+        o.castShadow=true; o.receiveShadow=true;
+        if(o.material){ const mats=Array.isArray(o.material)?o.material:[o.material]; mats.forEach(m=>{ m.fog=true; }); }
+      }
+    });
+    scene.add(cityRoot);
+  },undefined,err=>{ console.error('Sehir haritasi (city_map.glb) yuklenemedi:',err); });
 }
 
 // ---- Sokak lambaları ----
@@ -1211,7 +1240,8 @@ try{
   : new URL('models/leopard1_oyuncu_paletli.glb',location.href).href;
 envLoader.load(tankModelUrl,gltf=>{
     installTankModel(gltf);
-    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;justify-content:center;"><button id="startBtn">Oyuna Başla</button></div>';
+    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;flex-direction:column;align-items:center;gap:10px;"><button id="mapBtn" style="background:#2a3a55;">🗺️ Harita: '+(MAP_MODE==='city'?'Gerçek Şehir Haritası':'Üretilen Şehir')+'</button><button id="startBtn">Oyuna Başla</button></div>';
+    document.getElementById('mapBtn').onclick=()=>{ localStorage.setItem('ts_map_mode',MAP_MODE==='city'?'procedural':'city'); location.reload(); };
     document.getElementById('startBtn').onclick=()=>startGame();
     document.getElementById('msg').textContent='SOL: ileri / geri sürüş • SAĞ: taret sağ / sol • Ateş: TETİK';
     reset(); running=false; loop();
