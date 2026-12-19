@@ -330,36 +330,83 @@ if(MAP_MODE==='procedural'){
 
   const cityLoader=new THREE.GLTFLoader();
   const CITY_PART_COUNT=9;
-  const cityPartsBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
+  const isAndroidAsset=location.protocol==='file:' && location.pathname.includes('/android_asset/');
+  const cityPartsBase=isAndroidAsset
     ? 'file:///android_asset/models/city_map_parts/'
     : new URL('models/city_map_parts/',location.href).href;
+
+  // Android WebView'da fetch(file:///android_asset/...) CORS nedeniyle reddedilebilir.
+  // Android asset dosyalarını XMLHttpRequest ile, web sürümünü fetch ile oku.
+  function loadCityPart(url){
+    if(!isAndroidAsset) return fetch(url).then(res=>{
+      if(!res.ok) throw new Error('HTTP '+res.status+' - '+url);
+      return res.arrayBuffer();
+    });
+    return new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open('GET',url,true);
+      xhr.responseType='arraybuffer';
+      xhr.onload=()=>{
+        if((xhr.status>=200 && xhr.status<300) || xhr.status===0){
+          if(xhr.response && xhr.response.byteLength) resolve(xhr.response);
+          else reject(new Error('Bos Android asset: '+url));
+        } else reject(new Error('Android asset HTTP '+xhr.status+': '+url));
+      };
+      xhr.onerror=()=>reject(new Error('Android asset okunamadi: '+url));
+      xhr.send();
+    });
+  }
+
   (async()=>{
     try{
       const buffers=[];
       for(let i=0;i<CITY_PART_COUNT;i++){
         const partName='city_map.part'+String(i).padStart(2,'0')+'.bin';
-        const res=await fetch(cityPartsBase+partName);
-        if(!res.ok) throw new Error('Parca alinamadi: '+partName+' ('+res.status+')');
-        buffers.push(await res.arrayBuffer());
+        const url=cityPartsBase+partName;
+        const buffer=await loadCityPart(url);
+        buffers.push(buffer);
+        console.info('Harita parcasi yuklendi:',partName,buffer.byteLength);
       }
-      let total=0; buffers.forEach(b=>{ total+=b.byteLength; });
+      const total=buffers.reduce((sum,b)=>sum+b.byteLength,0);
       const combined=new Uint8Array(total);
-      let off=0; buffers.forEach(b=>{ combined.set(new Uint8Array(b),off); off+=b.byteLength; });
+      let off=0;
+      buffers.forEach(b=>{ combined.set(new Uint8Array(b),off); off+=b.byteLength; });
       cityLoader.parse(combined.buffer,'',gltf=>{
         const cityRoot=gltf.scene;
         const CITY_SCALE=0.026249;
-        cityRoot.scale.set(CITY_SCALE,CITY_SCALE,CITY_SCALE);
+        cityRoot.scale.setScalar(CITY_SCALE);
         cityRoot.position.set(-533.22,9.3,-649.53);
         cityRoot.traverse(o=>{
           if(o.isMesh){
-            o.castShadow=true; o.receiveShadow=true;
-            if(o.material){ const mats=Array.isArray(o.material)?o.material:[o.material]; mats.forEach(m=>{ m.fog=true; }); }
+            o.visible=true;
+            o.castShadow=false;
+            o.receiveShadow=false;
+            if(o.material){
+              const mats=Array.isArray(o.material)?o.material:[o.material];
+              mats.forEach(m=>{
+                m.visible=true;
+                m.fog=true;
+                if(m.color) m.color.setRGB(
+                  Math.max(m.color.r,0.12),
+                  Math.max(m.color.g,0.12),
+                  Math.max(m.color.b,0.12)
+                );
+                m.needsUpdate=true;
+              });
+            }
           }
         });
         scene.add(cityRoot);
-      },err=>{ console.error('Sehir haritasi parse edilemedi:',err); buildCityFallback(); });
+        console.info('Gercek sehir haritasi sahneye eklendi:',cityRoot.children.length,'ana nesne');
+        document.getElementById('msg').textContent='Gerçek şehir haritası yüklendi.';
+      },err=>{
+        console.error('Sehir haritasi GLB parse edilemedi:',err);
+        document.getElementById('msg').textContent='Şehir haritası dosyaları okundu ancak GLB çözümlenemedi.';
+        buildCityFallback();
+      });
     }catch(err){
-      console.error('Sehir haritasi (city_map parcalari) yuklenemedi:',err);
+      console.error('Sehir haritasi parcalari yuklenemedi:',err);
+      document.getElementById('msg').textContent='Şehir haritası yüklenemedi: '+(err.message||err);
       buildCityFallback();
     }
   })();
