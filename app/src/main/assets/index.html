@@ -181,96 +181,100 @@ function disposeObj(obj){
   obj.traverse(o=>{ if(o.geometry && !o.geometry.userData.keepTankGeometry) o.geometry.dispose(); if(o.material) { if(Array.isArray(o.material)) o.material.forEach(m=>m.dispose()); else o.material.dispose(); } });
 }
 
-// Harita modu: 'procedural' (uretilen sehir) veya 'city' (gercek GLB sehir haritasi)
-const MAP_MODE=['city','procedural','forest'].includes(localStorage.getItem('ts_map_mode'))?localStorage.getItem('ts_map_mode'):'city';
-// Gerçek GLB haritası için zemin ve fiziksel çarpışma sorguları.
-let cityCollisionRoot=null;
-const cityRaycaster=new THREE.Raycaster();
-// Tekrarlanan zemin sorgularını önbelleğe al; hareket sırasında aynı bölgeyi
-// her karede yeniden taramak mobil cihazlarda gereksiz CPU yükü oluşturuyordu.
-const cityGroundCache=new Map();
-const CITY_GROUND_CELL=4;
-const _cityGroundOrigin=new THREE.Vector3();
-const _cityGroundDown=new THREE.Vector3(0,-1,0);
-const _cityWallOrigin=new THREE.Vector3();
-const _cityWallDirection=new THREE.Vector3();
-
-// ŞEHİR: kesişim noktaları arasında caddeler, caddelerin arasında bloklar
+// Yeni temiz harita sistemi: GLB haritalardan bağımsız, sabit ve hafif şehir.
+const MAP_MODE='clean';
 const CELL=104, STREET=44, N=5, HALF=N*CELL, BS=CELL-STREET;
 let obstacles=[]; let props=[];
 const inBuilding=(x,z)=>obstacles.some(o=>Math.abs(x-o.x)<o.hw&&Math.abs(z-o.z)<o.hd);
 
-// Deniz: harita dışında her yer (mavi tonlu)
-const sea=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.MeshStandardMaterial({color:0x2b7f9e,roughness:0.3,metalness:0.2}));
-sea.rotation.x=-Math.PI/2; sea.position.y=-0.6; scene.add(sea);
-// Arazi: yokuş ve inişler (şehir içinde), kenarlara doğru düzleşir
-function terrainH(x,z){
-  const edge=Math.min(1,Math.max(0,1-(Math.max(Math.abs(x),Math.abs(z))-(HALF+170))/60));
-  const plain=0.35+0.65*Math.abs(Math.sin(x*0.0023+z*0.0017)); // düzlük ve tepe bölgeleri
-  return Math.max(0.2,edge*plain*(4.5*Math.sin(x*0.011+0.7)*Math.cos(z*0.013-0.4)+2.2*Math.sin((x+z)*0.021)+1.2*Math.cos(x*0.033-z*0.017)));
-}
-// Tankın zemin yüksekliği: beş noktadan örnekle ve sonucu 4 metrelik hücrelerde
-// kısa süreli değil, harita sabit kaldığı sürece sakla. Önbellek sınırlıdır.
-function groundY(x,z){
-  const r=12;
-  if(MAP_MODE==='city' && cityCollisionRoot){
-    const gx=Math.round(x/CITY_GROUND_CELL)*CITY_GROUND_CELL;
-    const gz=Math.round(z/CITY_GROUND_CELL)*CITY_GROUND_CELL;
-    const key=(gx/CITY_GROUND_CELL)+','+(gz/CITY_GROUND_CELL);
-    const cached=cityGroundCache.get(key);
-    if(cached!==undefined) return cached;
-    const samples=[[0,0],[-r,-r],[r,-r],[-r,r],[r,r]];
-    let highest=-Infinity;
-    for(let i=0;i<samples.length;i++){
-      const ox=samples[i][0], oz=samples[i][1];
-      _cityGroundOrigin.set(gx+ox,2000,gz+oz);
-      cityRaycaster.set(_cityGroundOrigin,_cityGroundDown);
-      cityRaycaster.far=4000;
-      const hits=cityRaycaster.intersectObject(cityCollisionRoot,true);
-      if(hits.length){
-        let y=Infinity;
-        for(let j=0;j<hits.length;j++) if(hits[j].point.y<y) y=hits[j].point.y;
-        highest=Math.max(highest,y);
-      }
-    }
-    cityRaycaster.far=Infinity;
-    if(Number.isFinite(highest)){
-      const result=highest+0.65;
-      if(cityGroundCache.size>=768) cityGroundCache.delete(cityGroundCache.keys().next().value);
-      cityGroundCache.set(key,result);
-      return result;
-    }
+// Zemin tek ve düz bir referans yüzeyidir. Tank, düşman ve mermiler aynı
+// yükseklik fonksiyonunu kullanır; GLB raycast'i veya asenkron zemin beklemesi yoktur.
+function terrainH(){ return 0.25; }
+function footY(){ return 0.25; }
+function groundY(){ return 0.65; }
+
+// Şehir zemini ve yollar
+const MAP_SIZE=2*(HALF+190);
+const groundGeo=new THREE.PlaneGeometry(MAP_SIZE,MAP_SIZE,1,1);
+groundGeo.rotateX(-Math.PI/2);
+const groundMesh=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({color:0x49643a,roughness:1}));
+groundMesh.position.y=-0.08;
+groundMesh.receiveShadow=true;
+scene.add(groundMesh);
+
+const roadMat=new THREE.MeshStandardMaterial({color:0x34393b,roughness:0.96});
+const curbMat=new THREE.MeshStandardMaterial({color:0x85877e,roughness:1});
+const laneMat=new THREE.MeshStandardMaterial({color:0xd8cda4,roughness:1});
+const roadGeoV=new THREE.PlaneGeometry(STREET,MAP_SIZE);
+const roadGeoH=new THREE.PlaneGeometry(MAP_SIZE,STREET);
+roadGeoV.rotateX(-Math.PI/2);
+roadGeoH.rotateX(-Math.PI/2);
+for(let i=-N;i<=N;i++){
+  const rv=new THREE.Mesh(roadGeoV,roadMat);
+  rv.position.set(i*CELL,0.03,0);
+  rv.receiveShadow=true;
+  scene.add(rv);
+  const rh=new THREE.Mesh(roadGeoH,roadMat);
+  rh.position.set(0,0.04,i*CELL);
+  rh.receiveShadow=true;
+  scene.add(rh);
+
+  for(const side of [-1,1]){
+    const cv=new THREE.Mesh(new THREE.PlaneGeometry(3,MAP_SIZE),curbMat);
+    cv.rotation.x=-Math.PI/2;
+    cv.position.set(i*CELL+side*(STREET/2+1.5),0.07,0);
+    scene.add(cv);
+    const ch=new THREE.Mesh(new THREE.PlaneGeometry(MAP_SIZE,3),curbMat);
+    ch.rotation.x=-Math.PI/2;
+    ch.position.set(0,0.075,i*CELL+side*(STREET/2+1.5));
+    scene.add(ch);
   }
-  return Math.max(terrainH(x-r,z-r),terrainH(x+r,z-r),terrainH(x-r,z+r),terrainH(x+r,z+r))+0.5;
 }
 
-// GLB duvarlarını tankın çevresinden kontrol et. Önceki sürüm her hareket
-// ekseninde 36 yatay ışın ve her ışında tekrar zemin taraması yapıyordu.
-// İki yükseklikte sekiz yön kullanarak aynı duvar kontrolünü çok daha az
-// sorguyla yap; yol yüzeyleri yatay olduğundan bu seviyelerde duvar sayılır.
-function cityBlockedAt(x,z){
-  if(MAP_MODE!=='city' || !cityCollisionRoot) return false;
-  const radius=20, limit=13.5;
-  const baseY=groundY(x,z);
-  const heights=[4,12];
-  for(let h=0;h<heights.length;h++){
-    const y=baseY+heights[h];
-    for(let i=0;i<8;i++){
-      const a=i*Math.PI/4, dx=Math.cos(a), dz=Math.sin(a);
-      _cityWallOrigin.set(x+dx*radius,y,z+dz*radius);
-      _cityWallDirection.set(-dx,0,-dz);
-      cityRaycaster.set(_cityWallOrigin,_cityWallDirection);
-      cityRaycaster.far=radius;
-      const hits=cityRaycaster.intersectObject(cityCollisionRoot,true);
-      if(hits.length && hits[0].distance<limit){
-        cityRaycaster.far=Infinity;
-        return true;
-      }
-    }
+// Yol çizgileri; az sayıda küçük mesh ile oluşturulur.
+for(let i=-N;i<=N;i++){
+  for(let j=-N;j<N;j++){
+    const mid=(j+0.5)*CELL;
+    const dashV=new THREE.Mesh(new THREE.PlaneGeometry(0.65,13),laneMat);
+    dashV.rotation.x=-Math.PI/2;
+    dashV.position.set(i*CELL,0.11,mid);
+    scene.add(dashV);
+    const dashH=new THREE.Mesh(new THREE.PlaneGeometry(13,0.65),laneMat);
+    dashH.rotation.x=-Math.PI/2;
+    dashH.position.set(mid,0.115,i*CELL);
+    scene.add(dashH);
   }
-  cityRaycaster.far=Infinity;
-  return false;
 }
+
+// Düşük poligonlu, sabit binalar. Aynı kayıt hem tank hem düşman hem mermi
+// kontrollerinde kullanılır; her binanın etrafında küçük güvenlik payı vardır.
+const buildingPalette=[0x827d70,0x777d78,0x958b7b,0x6f7778,0x8b8174];
+const roofMat=new THREE.MeshStandardMaterial({color:0x41494a,roughness:1});
+for(let i=-N;i<N;i++){
+  for(let j=-N;j<N;j++){
+    const cx=(i+0.5)*CELL;
+    const cz=(j+0.5)*CELL;
+    const seed=(i*17+j*11+1000);
+    const w=36+((seed%3+3)%3)*3;
+    const d=36+(((seed*7)%3+3)%3)*3;
+    const h=17+(((seed*5)%4+4)%4)*6;
+    const material=new THREE.MeshStandardMaterial({color:buildingPalette[Math.abs(seed)%buildingPalette.length],roughness:0.92});
+    const building=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+    building.position.set(cx,h/2,cz);
+    building.castShadow=false;
+    building.receiveShadow=true;
+    scene.add(building);
+
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(w+1.5,1.2,d+1.5),roofMat);
+    roof.position.set(cx,h+0.6,cz);
+    scene.add(roof);
+    obstacles.push({x:cx,z:cz,hw:w/2+5,hd:d/2+5,h:h+2});
+  }
+}
+
+// GLB tabanlı ışın taraması kaldırıldı. Statik çarpışmalar hafif AABB
+// kayıtlarından çözülür; moveBy ve hitObs mevcut tank kontrolünü kullanır.
+function cityBlockedAt(x,z){ return !!hitObs(x,z); }
 
 const physicsWorld=new CANNON.World({gravity:new CANNON.Vec3(0,-98,0)});
 physicsWorld.broadphase=new CANNON.SAPBroadphase(physicsWorld);
@@ -297,260 +301,6 @@ function resetPlayerBody(){
 
 function removePhysicsBody(body){
   if(body) physicsWorld.removeBody(body);
-}
-
-if(MAP_MODE==='procedural'){
-  const TSIZE=2*(HALF+360), TSEG=160;
-  const tGeo=new THREE.PlaneGeometry(TSIZE,TSIZE,TSEG,TSEG); tGeo.rotateX(-Math.PI/2);
-  const tPos=tGeo.attributes.position, tCols=[], tc=new THREE.Color(), roadCol=new THREE.Color(0x2a2d2a), grassCol=new THREE.Color(0x2f5a2a);
-  for(let k=0;k<tPos.count;k++){
-    const x=tPos.getX(k), z=tPos.getZ(k);
-    tPos.setY(k,terrainH(x,z));
-    const rx=Math.abs(x-Math.round(x/CELL)*CELL), rz=Math.abs(z-Math.round(z/CELL)*CELL);
-    const road=Math.min(rx,rz)<STREET/2 && Math.abs(x)<=HALF+30 && Math.abs(z)<=HALF+30;
-    tc.copy(road?roadCol:grassCol); tCols.push(tc.r,tc.g,tc.b);
-  }
-  tGeo.setAttribute('color',new THREE.Float32BufferAttribute(tCols,3));
-  tGeo.computeVertexNormals();
-  const terrain=new THREE.Mesh(tGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9}));
-  terrain.receiveShadow=true; scene.add(terrain);
-
-  for(let i=-N;i<=N;i++){
-    for(let j=-N;j<N;j++){
-      const m=(j+0.5)*CELL;
-      scene.add(box(2,0.14,12,0xffe16b,i*CELL,0.13,m));
-      scene.add(box(12,0.14,2,0xffe16b,m,0.13,i*CELL));
-    }
-  }
-
-  for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
-    const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
-    const color=Math.random()<0.85?0x2f6a2c:0x5a5f58;
-    scene.add(box(BS-4,0.3,BS-4,color,cx,0.15,cz));
-  }
-} else if(MAP_MODE==='forest'){
-  // Harita 3: Orman/Park Bolgesi - M1.zip'ten gelen dusuk-poli agac, cit ve yol karosu modelleri
-  const TSIZE=2*(HALF+360), TSEG=160;
-  const tGeo=new THREE.PlaneGeometry(TSIZE,TSIZE,TSEG,TSEG); tGeo.rotateX(-Math.PI/2);
-  const tPos=tGeo.attributes.position, tCols=[], tc=new THREE.Color(), roadCol=new THREE.Color(0x2a2d2a), grassCol=new THREE.Color(0x335a2d);
-  for(let k=0;k<tPos.count;k++){
-    const x=tPos.getX(k), z=tPos.getZ(k);
-    tPos.setY(k,terrainH(x,z));
-    const rx=Math.abs(x-Math.round(x/CELL)*CELL), rz=Math.abs(z-Math.round(z/CELL)*CELL);
-    const road=Math.min(rx,rz)<STREET/2 && Math.abs(x)<=HALF+30 && Math.abs(z)<=HALF+30;
-    tc.copy(road?roadCol:grassCol); tCols.push(tc.r,tc.g,tc.b);
-  }
-  tGeo.setAttribute('color',new THREE.Float32BufferAttribute(tCols,3));
-  tGeo.computeVertexNormals();
-  const forestTerrain=new THREE.Mesh(tGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9}));
-  forestTerrain.receiveShadow=true; scene.add(forestTerrain);
-
-  for(let i=-N;i<=N;i++){
-    for(let j=-N;j<N;j++){
-      const m=(j+0.5)*CELL;
-      scene.add(box(2,0.14,12,0xffe16b,i*CELL,0.13,m));
-      scene.add(box(12,0.14,2,0xffe16b,m,0.13,i*CELL));
-    }
-  }
-
-  const forestLoader=new THREE.GLTFLoader();
-  const forestBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
-    ? 'file:///android_asset/models/custom_map/'
-    : new URL('models/custom_map/',location.href).href;
-  const forestAssetFiles={tree1:'tree_1.glb',tree2:'tree_2.glb',tree3:'tree_3.glb',tree4:'tree_4.glb',fence:'fence.glb',path:'path_tile.glb'};
-  function loadForestAsset(file){
-    return new Promise(resolve=>{
-      forestLoader.load(forestBase+file,gltf=>{
-        let mesh=null;
-        gltf.scene.traverse(o=>{ if(o.isMesh && !mesh) mesh=o; });
-        resolve(mesh);
-      },undefined,()=>resolve(null));
-    });
-  }
-  (async()=>{
-    const keys=Object.keys(forestAssetFiles);
-    const results=await Promise.all(keys.map(k=>loadForestAsset(forestAssetFiles[k])));
-    const forestMeshes={};
-    keys.forEach((k,idx)=>{ forestMeshes[k]=results[idx]; });
-    const treeKeys=['tree1','tree2','tree3','tree4'].filter(k=>forestMeshes[k]);
-    const haveAssets = treeKeys.length>0 || forestMeshes.fence || forestMeshes.path;
-
-    for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
-      const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
-      const half=(BS-6)/2;
-      if(haveAssets){
-        if(forestMeshes.fence){
-          const fenceLen=1.2;
-          const corners=[[-1,0],[1,0],[0,-1],[0,1]];
-          for(let ci=0;ci<corners.length;ci++){
-            const dx=corners[ci][0], dz=corners[ci][1];
-            const isHoriz=(dz===0);
-            const span=BS-6;
-            const count=Math.max(2,Math.floor(span/fenceLen));
-            for(let s=0;s<count;s++){
-              const t=(s+0.5)/count*span-span/2;
-              const fx = isHoriz ? cx+dx*half : cx+t;
-              const fz = isHoriz ? cz+t : cz+dz*half;
-              const seg=forestMeshes.fence.clone();
-              seg.rotation.y = isHoriz ? Math.PI/2 : 0;
-              seg.position.set(fx, footY(fx,fz,1), fz);
-              scene.add(seg);
-            }
-          }
-        }
-        if(treeKeys.length){
-          const treeCount=3+Math.floor(Math.random()*3);
-          for(let t=0;t<treeCount;t++){
-            const tx=cx+(Math.random()-0.5)*(BS-16);
-            const tz=cz+(Math.random()-0.5)*(BS-16);
-            const key=treeKeys[Math.floor(Math.random()*treeKeys.length)];
-            const tree=forestMeshes[key].clone();
-            const s=0.9+Math.random()*0.6;
-            tree.scale.setScalar(s);
-            tree.rotation.y=Math.random()*Math.PI*2;
-            tree.position.set(tx, footY(tx,tz,2), tz);
-            tree.castShadow=true;
-            scene.add(tree);
-          }
-        }
-        if(forestMeshes.path){
-          for(let p=0;p<4;p++){
-            const px=cx+(Math.random()-0.5)*(BS-10);
-            const pz=cz+(Math.random()-0.5)*(BS-10);
-            const tile=forestMeshes.path.clone();
-            tile.rotation.y=Math.random()*Math.PI*2;
-            tile.position.set(px, footY(px,pz,1), pz);
-            scene.add(tile);
-          }
-        }
-      } else {
-        const color=Math.random()<0.85?0x2f6a2c:0x5a5f58;
-        scene.add(box(BS-4,0.3,BS-4,color,cx,0.15,cz));
-      }
-    }
-  })();
-} else {
-  // Harita 2: gercek sehir haritasi (GLB modelin kendisi haritanin kendisi olarak yukleniyor, uzerine nesne olarak eklenmiyor)
-  const flatGeo=new THREE.PlaneGeometry(2*(HALF+360),2*(HALF+360),4,4); flatGeo.rotateX(-Math.PI/2);
-  const flatGround=new THREE.Mesh(flatGeo,new THREE.MeshStandardMaterial({color:0x202024,roughness:1}));
-  flatGround.position.y=-0.05; flatGround.receiveShadow=true;
-  scene.add(flatGround);
-
-  // Gercek sehir dosyalari yuklenemezse bos gri duzlem gostermek yerine
-  // mobil cihazlarda da hafif calisan, gorunur bir yedek savas alani olustur.
-  let cityFallbackBuilt=false;
-  function buildCityFallback(){
-    if(cityFallbackBuilt) return;
-    cityFallbackBuilt=true;
-    flatGround.material.color.setHex(0x385b35);
-    flatGround.material.needsUpdate=true;
-
-    const size=2*(HALF+360), seg=96;
-    const geo=new THREE.PlaneGeometry(size,size,seg,seg);
-    geo.rotateX(-Math.PI/2);
-    const pos=geo.attributes.position, colors=[], col=new THREE.Color();
-    const grassA=new THREE.Color(0x355f32), grassB=new THREE.Color(0x526d3b);
-    for(let k=0;k<pos.count;k++){
-      const x=pos.getX(k), z=pos.getZ(k);
-      pos.setY(k,0.04);
-      const variation=0.5+0.5*Math.sin(x*0.035)*Math.cos(z*0.029);
-      col.copy(grassA).lerp(grassB,variation*0.35);
-      colors.push(col.r,col.g,col.b);
-    }
-    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-    geo.computeVertexNormals();
-    const fallbackTerrain=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));
-    fallbackTerrain.receiveShadow=true;
-    scene.add(fallbackTerrain);
-
-    // Yol agi ve kavsaklar
-    const roadMat=new THREE.MeshStandardMaterial({color:0x45494a,roughness:1});
-    const shoulderMat=new THREE.MeshStandardMaterial({color:0x77766c,roughness:1});
-    for(let i=-N;i<=N;i++){
-      const roadV=new THREE.Mesh(new THREE.PlaneGeometry(STREET,size),roadMat);
-      roadV.rotation.x=-Math.PI/2; roadV.position.set(i*CELL,0.16,0); scene.add(roadV);
-      const roadH=new THREE.Mesh(new THREE.PlaneGeometry(size,STREET),roadMat);
-      roadH.rotation.x=-Math.PI/2; roadH.position.set(0,0.17,i*CELL); scene.add(roadH);
-      const shoulderV=new THREE.Mesh(new THREE.PlaneGeometry(STREET+7,size),shoulderMat);
-      shoulderV.rotation.x=-Math.PI/2; shoulderV.position.set(i*CELL,0.12,0); scene.add(shoulderV);
-      const shoulderH=new THREE.Mesh(new THREE.PlaneGeometry(size,STREET+7),shoulderMat);
-      shoulderH.rotation.x=-Math.PI/2; shoulderH.position.set(0,0.13,i*CELL); scene.add(shoulderH);
-    }
-
-    // Dusuk poligonlu binalar ve agaclar
-    for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
-      const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
-      const bw=BS*0.48, bd=BS*0.48;
-      const h=18+((i*17+j*11+1000)%4)*7;
-      const building=box(bw,h,bd,((i+j)&1)?0x77766e:0x8a8173,cx,0,cz);
-      building.position.y=h*0.5;
-      scene.add(building);
-      const roof=box(bw+2,2,bd+2,0x494b49,cx,h,cz); roof.position.y=h+1; scene.add(roof);
-      for(let t=0;t<3;t++){
-        const tx=cx+(t-1)*18, tz=cz+bd*0.65;
-        const trunk=new THREE.Mesh(new THREE.CylinderGeometry(1.1,1.5,6,5),new THREE.MeshStandardMaterial({color:0x59452e}));
-        trunk.position.set(tx,3.1,tz); scene.add(trunk);
-        const crown=new THREE.Mesh(new THREE.ConeGeometry(5.5,13,6),new THREE.MeshStandardMaterial({color:0x28502b,roughness:1}));
-        crown.position.set(tx,12.5,tz); scene.add(crown);
-      }
-    }
-    console.warn('Gercek sehir haritasi yuklenemedi; yedek savas alani etkinlestirildi.');
-  }
-
-  function readCityPart(url,partName){
-    return new Promise((resolve,reject)=>{
-      const xhr=new XMLHttpRequest();
-      xhr.open('GET',url,true);
-      xhr.responseType='arraybuffer';
-      xhr.timeout=45000;
-      xhr.onload=()=>{
-        const ok=(xhr.status>=200&&xhr.status<300)||xhr.status===0;
-        if(!ok||!xhr.response||xhr.response.byteLength===0){
-          reject(new Error('Harita parcasi okunamadi: '+partName+' (HTTP '+xhr.status+')'));
-          return;
-        }
-        resolve(xhr.response);
-      };
-      xhr.onerror=()=>reject(new Error('Harita dosyasina erisilemiyor: '+partName));
-      xhr.ontimeout=()=>reject(new Error('Harita parcasi zaman asimina ugradi: '+partName));
-      xhr.send();
-    });
-  }
-  const cityLoader=new THREE.GLTFLoader();
-  const CITY_PART_COUNT=9;
-  const cityPartsBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
-    ? 'file:///android_asset/models/city_map_parts/'
-    : new URL('models/city_map_parts/',location.href).href;
-  (async()=>{
-    try{
-      const buffers=[];
-      for(let i=0;i<CITY_PART_COUNT;i++){
-        const partName='city_map.part'+String(i).padStart(2,'0')+'.bin';
-        buffers.push(await readCityPart(cityPartsBase+partName,partName));
-      }
-      let total=0; buffers.forEach(b=>{ total+=b.byteLength; });
-      const combined=new Uint8Array(total);
-      let off=0; buffers.forEach(b=>{ combined.set(new Uint8Array(b),off); off+=b.byteLength; });
-      cityLoader.parse(combined.buffer,'',gltf=>{
-        const cityRoot=gltf.scene;
-        cityCollisionRoot=cityRoot;
-        cityGroundCache.clear();
-        const CITY_SCALE=0.026249;
-        cityRoot.scale.set(CITY_SCALE,CITY_SCALE,CITY_SCALE);
-        cityRoot.position.set(-533.22,9.3,-649.53);
-        cityRoot.traverse(o=>{
-          if(o.isMesh){
-            o.castShadow=true; o.receiveShadow=true;
-            if(o.material){ const mats=Array.isArray(o.material)?o.material:[o.material]; mats.forEach(m=>{ m.fog=true; }); }
-          }
-        });
-        scene.add(cityRoot);
-      },err=>{ console.error('Sehir haritasi parse edilemedi:',err); buildCityFallback(); });
-    }catch(err){
-      console.error('Sehir haritasi (city_map parcalari) yuklenemedi:',err);
-      buildCityFallback();
-    }
-  })();
 }
 
 // ---- Sokak lambaları ----
@@ -1509,8 +1259,7 @@ try{
   : new URL('models/leopard1_oyuncu_paletli.glb',location.href).href;
 envLoader.load(tankModelUrl,gltf=>{
     installTankModel(gltf);
-    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;flex-direction:column;align-items:center;gap:10px;"><button id="mapBtn" style="background:#2a3a55;">🗺️ Harita: '+(MAP_MODE==='city'?'Gerçek Şehir Haritası':(MAP_MODE==='procedural'?'Üretilen Şehir':'Orman Bolgesi (Yeni)'))+'</button><button id="startBtn">Oyuna Başla</button></div>';
-    document.getElementById('mapBtn').onclick=()=>{ const _next=(MAP_MODE==='city')?'procedural':((MAP_MODE==='procedural')?'forest':'city'); localStorage.setItem('ts_map_mode',_next); location.reload(); };
+    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Yeni şehir haritası hazır. Yollar, binalar ve tank çarpışmaları etkin.</p><div style="display:flex;flex-direction:column;align-items:center;gap:10px;"><span style="font-size:12px;color:#cbd5e1;">TEMİZ HARİTA • 10×10 BLOK • SABİT ÇARPIŞMA</span><button id="startBtn">Oyuna Başla</button></div>';
     document.getElementById('startBtn').onclick=()=>startGame();
     document.getElementById('msg').textContent='SOL: ileri / geri sürüş • SAĞ: taret sağ / sol • Ateş: TETİK';
     reset(); running=false; loop();
