@@ -182,7 +182,7 @@ function disposeObj(obj){
 }
 
 // Harita modu: 'procedural' (uretilen sehir) veya 'city' (gercek GLB sehir haritasi)
-const MAP_MODE=(localStorage.getItem('ts_map_mode')==='procedural')?'procedural':'city';
+const MAP_MODE=['city','procedural','forest'].includes(localStorage.getItem('ts_map_mode'))?localStorage.getItem('ts_map_mode'):'city';
 // Gerçek GLB haritası için zemin ve fiziksel çarpışma sorguları.
 let cityCollisionRoot=null;
 const cityRaycaster=new THREE.Raycaster();
@@ -328,6 +328,107 @@ if(MAP_MODE==='procedural'){
     const color=Math.random()<0.85?0x2f6a2c:0x5a5f58;
     scene.add(box(BS-4,0.3,BS-4,color,cx,0.15,cz));
   }
+} else if(MAP_MODE==='forest'){
+  // Harita 3: Orman/Park Bolgesi - M1.zip'ten gelen dusuk-poli agac, cit ve yol karosu modelleri
+  const TSIZE=2*(HALF+360), TSEG=160;
+  const tGeo=new THREE.PlaneGeometry(TSIZE,TSIZE,TSEG,TSEG); tGeo.rotateX(-Math.PI/2);
+  const tPos=tGeo.attributes.position, tCols=[], tc=new THREE.Color(), roadCol=new THREE.Color(0x2a2d2a), grassCol=new THREE.Color(0x335a2d);
+  for(let k=0;k<tPos.count;k++){
+    const x=tPos.getX(k), z=tPos.getZ(k);
+    tPos.setY(k,terrainH(x,z));
+    const rx=Math.abs(x-Math.round(x/CELL)*CELL), rz=Math.abs(z-Math.round(z/CELL)*CELL);
+    const road=Math.min(rx,rz)<STREET/2 && Math.abs(x)<=HALF+30 && Math.abs(z)<=HALF+30;
+    tc.copy(road?roadCol:grassCol); tCols.push(tc.r,tc.g,tc.b);
+  }
+  tGeo.setAttribute('color',new THREE.Float32BufferAttribute(tCols,3));
+  tGeo.computeVertexNormals();
+  const forestTerrain=new THREE.Mesh(tGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9}));
+  forestTerrain.receiveShadow=true; scene.add(forestTerrain);
+
+  for(let i=-N;i<=N;i++){
+    for(let j=-N;j<N;j++){
+      const m=(j+0.5)*CELL;
+      scene.add(box(2,0.14,12,0xffe16b,i*CELL,0.13,m));
+      scene.add(box(12,0.14,2,0xffe16b,m,0.13,i*CELL));
+    }
+  }
+
+  const forestLoader=new THREE.GLTFLoader();
+  const forestBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
+    ? 'file:///android_asset/models/custom_map/'
+    : new URL('models/custom_map/',location.href).href;
+  const forestAssetFiles={tree1:'tree_1.glb',tree2:'tree_2.glb',tree3:'tree_3.glb',tree4:'tree_4.glb',fence:'fence.glb',path:'path_tile.glb'};
+  function loadForestAsset(file){
+    return new Promise(resolve=>{
+      forestLoader.load(forestBase+file,gltf=>{
+        let mesh=null;
+        gltf.scene.traverse(o=>{ if(o.isMesh && !mesh) mesh=o; });
+        resolve(mesh);
+      },undefined,()=>resolve(null));
+    });
+  }
+  (async()=>{
+    const keys=Object.keys(forestAssetFiles);
+    const results=await Promise.all(keys.map(k=>loadForestAsset(forestAssetFiles[k])));
+    const forestMeshes={};
+    keys.forEach((k,idx)=>{ forestMeshes[k]=results[idx]; });
+    const treeKeys=['tree1','tree2','tree3','tree4'].filter(k=>forestMeshes[k]);
+    const haveAssets = treeKeys.length>0 || forestMeshes.fence || forestMeshes.path;
+
+    for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
+      const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
+      const half=(BS-6)/2;
+      if(haveAssets){
+        if(forestMeshes.fence){
+          const fenceLen=1.2;
+          const corners=[[-1,0],[1,0],[0,-1],[0,1]];
+          for(let ci=0;ci<corners.length;ci++){
+            const dx=corners[ci][0], dz=corners[ci][1];
+            const isHoriz=(dz===0);
+            const span=BS-6;
+            const count=Math.max(2,Math.floor(span/fenceLen));
+            for(let s=0;s<count;s++){
+              const t=(s+0.5)/count*span-span/2;
+              const fx = isHoriz ? cx+dx*half : cx+t;
+              const fz = isHoriz ? cz+t : cz+dz*half;
+              const seg=forestMeshes.fence.clone();
+              seg.rotation.y = isHoriz ? Math.PI/2 : 0;
+              seg.position.set(fx, footY(fx,fz,1), fz);
+              scene.add(seg);
+            }
+          }
+        }
+        if(treeKeys.length){
+          const treeCount=3+Math.floor(Math.random()*3);
+          for(let t=0;t<treeCount;t++){
+            const tx=cx+(Math.random()-0.5)*(BS-16);
+            const tz=cz+(Math.random()-0.5)*(BS-16);
+            const key=treeKeys[Math.floor(Math.random()*treeKeys.length)];
+            const tree=forestMeshes[key].clone();
+            const s=0.9+Math.random()*0.6;
+            tree.scale.setScalar(s);
+            tree.rotation.y=Math.random()*Math.PI*2;
+            tree.position.set(tx, footY(tx,tz,2), tz);
+            tree.castShadow=true;
+            scene.add(tree);
+          }
+        }
+        if(forestMeshes.path){
+          for(let p=0;p<4;p++){
+            const px=cx+(Math.random()-0.5)*(BS-10);
+            const pz=cz+(Math.random()-0.5)*(BS-10);
+            const tile=forestMeshes.path.clone();
+            tile.rotation.y=Math.random()*Math.PI*2;
+            tile.position.set(px, footY(px,pz,1), pz);
+            scene.add(tile);
+          }
+        }
+      } else {
+        const color=Math.random()<0.85?0x2f6a2c:0x5a5f58;
+        scene.add(box(BS-4,0.3,BS-4,color,cx,0.15,cz));
+      }
+    }
+  })();
 } else {
   // Harita 2: gercek sehir haritasi (GLB modelin kendisi haritanin kendisi olarak yukleniyor, uzerine nesne olarak eklenmiyor)
   const flatGeo=new THREE.PlaneGeometry(2*(HALF+360),2*(HALF+360),4,4); flatGeo.rotateX(-Math.PI/2);
@@ -1408,8 +1509,8 @@ try{
   : new URL('models/leopard1_oyuncu_paletli.glb',location.href).href;
 envLoader.load(tankModelUrl,gltf=>{
     installTankModel(gltf);
-    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;flex-direction:column;align-items:center;gap:10px;"><button id="mapBtn" style="background:#2a3a55;">🗺️ Harita: '+(MAP_MODE==='city'?'Gerçek Şehir Haritası':'Üretilen Şehir')+'</button><button id="startBtn">Oyuna Başla</button></div>';
-    document.getElementById('mapBtn').onclick=()=>{ localStorage.setItem('ts_map_mode',MAP_MODE==='city'?'procedural':'city'); location.reload(); };
+    loadingOverlay.innerHTML='<h2 style="margin:0;color:#7cff6b;">⚔️ Arcade Tank Savaşı 3D</h2><p>Paletli Leopard 1 tank modeli hazır. Sol joystick ileri/geri sürüş, sağ joystick taret sağ/sol kontrolü içindir.</p><div style="display:flex;flex-direction:column;align-items:center;gap:10px;"><button id="mapBtn" style="background:#2a3a55;">🗺️ Harita: '+(MAP_MODE==='city'?'Gerçek Şehir Haritası':(MAP_MODE==='procedural'?'Üretilen Şehir':'Orman Bolgesi (Yeni)'))+'</button><button id="startBtn">Oyuna Başla</button></div>';
+    document.getElementById('mapBtn').onclick=()=>{ const _next=(MAP_MODE==='city')?'procedural':((MAP_MODE==='procedural')?'forest':'city'); localStorage.setItem('ts_map_mode',_next); location.reload(); };
     document.getElementById('startBtn').onclick=()=>startGame();
     document.getElementById('msg').textContent='SOL: ileri / geri sürüş • SAĞ: taret sağ / sol • Ateş: TETİK';
     reset(); running=false; loop();
