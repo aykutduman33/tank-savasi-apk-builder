@@ -185,6 +185,7 @@ function disposeObj(obj){
 const MAP_MODE=(localStorage.getItem('ts_map_mode')==='procedural')?'procedural':'city';
 // Gerçek GLB haritası için zemin ve fiziksel çarpışma sorguları.
 let cityCollisionRoot=null;
+let cityMapReady=MAP_MODE!=='city';
 const cityRaycaster=new THREE.Raycaster();
 
 // ŞEHİR: kesişim noktaları arasında caddeler, caddelerin arasında bloklar
@@ -226,15 +227,22 @@ function groundY(x,z){
 // Yol yüzeyleri yatay olduğu için bu yatay ışınlardan etkilenmez.
 function cityBlockedAt(x,z){
   if(MAP_MODE!=='city' || !cityCollisionRoot) return false;
-  const radius=20, limit=13.5;
-  for(const yOffset of [4,10,16]){
-    for(let i=0;i<12;i++){
-      const a=i*Math.PI/6, dx=Math.cos(a), dz=Math.sin(a);
-      const origin=new THREE.Vector3(x+dx*radius,groundY(x,z)+yOffset,z+dz*radius);
-      cityRaycaster.set(origin,new THREE.Vector3(-dx,0,-dz));
+  // Daha az ışın: sekiz yön, iki gövde yüksekliği. Yol yüzeyleri yatay
+  // olduğundan yatay ışınlar bina/duvar kenarlarını yakalar.
+  const radius=20, limit=14, baseY=groundY(x,z);
+  for(const yOffset of [7,13]){
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4, dx=Math.cos(a), dz=Math.sin(a);
+      cityRaycaster.set(
+        new THREE.Vector3(x+dx*radius,baseY+yOffset,z+dz*radius),
+        new THREE.Vector3(-dx,0,-dz)
+      );
       cityRaycaster.far=radius;
       const hits=cityRaycaster.intersectObject(cityCollisionRoot,true);
-      if(hits.length && hits[0].distance<limit){ cityRaycaster.far=Infinity; return true; }
+      if(hits.length && hits[0].distance<limit){
+        cityRaycaster.far=Infinity;
+        return true;
+      }
     }
   }
   cityRaycaster.far=Infinity;
@@ -310,6 +318,7 @@ if(MAP_MODE==='procedural'){
   function buildCityFallback(){
     if(cityFallbackBuilt) return;
     cityFallbackBuilt=true;
+    cityMapReady=true;
     flatGround.material.color.setHex(0x385b35);
     flatGround.material.needsUpdate=true;
 
@@ -390,11 +399,22 @@ if(MAP_MODE==='procedural'){
         cityRoot.position.set(-533.22,9.3,-649.53);
         cityRoot.traverse(o=>{
           if(o.isMesh){
-            o.castShadow=true; o.receiveShadow=true;
+            // Gerçek zamanlı gölge kapalı; gereksiz shadow işaretlerini kullanma.
+            o.castShadow=false; o.receiveShadow=false;
             if(o.material){ const mats=Array.isArray(o.material)?o.material:[o.material]; mats.forEach(m=>{ m.fog=true; }); }
           }
         });
         scene.add(cityRoot);
+        cityRoot.updateMatrixWorld(true);
+        cityMapReady=true;
+        // Harita tamamen hazır olduktan sonra fizik gövdesini doğru zemine oturt.
+        if(playerBody){
+          const y=groundY(player.x,player.z)+6;
+          playerBody.position.set(player.x,y,player.z);
+          playerBody.velocity.set(0,0,0);
+          playerBody.aabbNeedsUpdate=true;
+          if(playerMesh) playerMesh.position.y=groundY(player.x,player.z);
+        }
       },err=>{ console.error('Sehir haritasi parse edilemedi:',err); buildCityFallback(); });
     }catch(err){
       console.error('Sehir haritasi (city_map parcalari) yuklenemedi:',err);
@@ -1211,6 +1231,13 @@ function showOverlay(title,sub){
   document.getElementById('startBtn').onclick=()=>startGame();
 }
 function startGame(){
+  if(MAP_MODE==='city' && !cityMapReady){
+    const overlay=document.getElementById('overlay');
+    overlay.style.display='flex';
+    const p=overlay.querySelector('p');
+    if(p) p.textContent='Şehir haritası yükleniyor. Birkaç saniye sonra tekrar başlat.';
+    return;
+  }
   reset();
   document.getElementById('overlay').style.display='none';
   running=true;
