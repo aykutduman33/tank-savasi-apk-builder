@@ -268,22 +268,39 @@ if(MAP_MODE==='procedural'){
   scene.add(flatGround);
 
   const cityLoader=new THREE.GLTFLoader();
-  const cityMapUrl=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
-    ? 'file:///android_asset/models/city_map.glb'
-    : new URL('models/city_map.glb',location.href).href;
-  cityLoader.load(cityMapUrl,gltf=>{
-    const cityRoot=gltf.scene;
-    const CITY_SCALE=0.026249;
-    cityRoot.scale.set(CITY_SCALE,CITY_SCALE,CITY_SCALE);
-    cityRoot.position.set(-533.22,9.3,-649.53);
-    cityRoot.traverse(o=>{
-      if(o.isMesh){
-        o.castShadow=true; o.receiveShadow=true;
-        if(o.material){ const mats=Array.isArray(o.material)?o.material:[o.material]; mats.forEach(m=>{ m.fog=true; }); }
+  const CITY_PART_COUNT=9;
+  const cityPartsBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
+    ? 'file:///android_asset/models/city_map_parts/'
+    : new URL('models/city_map_parts/',location.href).href;
+  (async()=>{
+    try{
+      const buffers=[];
+      for(let i=0;i<CITY_PART_COUNT;i++){
+        const partName='city_map.part'+String(i).padStart(2,'0')+'.bin';
+        const res=await fetch(cityPartsBase+partName);
+        if(!res.ok) throw new Error('Parca alinamadi: '+partName+' ('+res.status+')');
+        buffers.push(await res.arrayBuffer());
       }
-    });
-    scene.add(cityRoot);
-  },undefined,err=>{ console.error('Sehir haritasi (city_map.glb) yuklenemedi:',err); });
+      let total=0; buffers.forEach(b=>{ total+=b.byteLength; });
+      const combined=new Uint8Array(total);
+      let off=0; buffers.forEach(b=>{ combined.set(new Uint8Array(b),off); off+=b.byteLength; });
+      cityLoader.parse(combined.buffer,'',gltf=>{
+        const cityRoot=gltf.scene;
+        const CITY_SCALE=0.026249;
+        cityRoot.scale.set(CITY_SCALE,CITY_SCALE,CITY_SCALE);
+        cityRoot.position.set(-533.22,9.3,-649.53);
+        cityRoot.traverse(o=>{
+          if(o.isMesh){
+            o.castShadow=true; o.receiveShadow=true;
+            if(o.material){ const mats=Array.isArray(o.material)?o.material:[o.material]; mats.forEach(m=>{ m.fog=true; }); }
+          }
+        });
+        scene.add(cityRoot);
+      },err=>{ console.error('Sehir haritasi parse edilemedi:',err); });
+    }catch(err){
+      console.error('Sehir haritasi (city_map parcalari) yuklenemedi:',err);
+    }
+  })();
 }
 
 // ---- Sokak lambaları ----
