@@ -280,9 +280,12 @@ for(let i=-N;i<N;i++){
 // Bunlar sadece gorsel sustur; mevcut hafif AABB carpisma sistemine dokunulmaz.
 (function(){
   const decorLoader=new THREE.GLTFLoader();
-  const decorBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
-    ? 'file:///android_asset/models/'
-    : new URL('models/',location.href).href;
+  // Modeller Android APK ve web/Vercel/GitHub sayfasinda farkli dizinlerden sunulabilir.
+  // Once mevcut sayfanin yanindaki models/, sonra depodaki Android assets klasoru denenir.
+  const decorBases=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
+    ? ['file:///android_asset/models/']
+    : [new URL('models/',location.href).href,
+       new URL('app/src/main/assets/models/',location.href).href];
   const decorFiles={
     tree1:'araxhs-low-poly-5992.glb',
     tree2:'araxhs-low-poly-6023.glb',
@@ -296,10 +299,21 @@ for(let i=-N;i<N;i++){
   };
   function loadDecorAsset(file){
     return new Promise(resolve=>{
-      decorLoader.load(decorBase+file,gltf=>{
-        // GLB sahnesinin tamamini koru; cok parcali modeller tek mesh'e indirgenmesin.
-        resolve(gltf.scene);
-      },undefined,()=>resolve(null));
+      let attempt=0;
+      const next=()=>{
+        if(attempt>=decorBases.length){
+          console.warn('[CleanMap] GLB yuklenemedi:',file,'Denemeler:',decorBases);
+          resolve(null);
+          return;
+        }
+        const url=decorBases[attempt++]+file;
+        decorLoader.load(url,gltf=>{
+          // GLB sahnesinin tamamini koru; cok parcali modeller tek mesh'e indirgenmesin.
+          console.info('[CleanMap] GLB yuklendi:',file,url);
+          resolve(gltf.scene);
+        },undefined,()=>next());
+      };
+      next();
     });
   }
   (async()=>{
