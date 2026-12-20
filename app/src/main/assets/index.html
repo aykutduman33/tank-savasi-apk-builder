@@ -360,9 +360,15 @@ for(let i=-N;i<N;i++){
       slot.obstacle.h=size.y*scale+3;
       scene.add(obj);
     }
-    replaceBuildingWithGLB(cityBuildings[13],meshes.fairyCottage,30);
-    replaceBuildingWithGLB(cityBuildings[46],meshes.fantasyTreehouse,30);
-    replaceBuildingWithGLB(cityBuildings[82],meshes.medievalWell,24);
+    // Tum sehir binalarini mevcut GLB yapilariyla degistir.
+    // Model geometrileri clone(true) ile paylasilir; tank fizigi ve AABB carpisma sistemi korunur.
+    const buildingTemplates=[meshes.fairyCottage,meshes.fantasyTreehouse,meshes.medievalWell].filter(Boolean);
+    if(buildingTemplates.length){
+      cityBuildings.forEach((slot,index)=>{
+        const template=buildingTemplates[index%buildingTemplates.length];
+        replaceBuildingWithGLB(slot,template,30);
+      });
+    }
 
     for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
       const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
