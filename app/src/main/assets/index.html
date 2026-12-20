@@ -174,9 +174,6 @@ function box(w,h,d,c,x=0,y=0,z=0){
   m.position.set(x,y+footY(x,z,Math.max(w,d)/2),z); m.castShadow=false; m.receiveShadow=false; return m;
 }
 // Bir nesnenin taban yüksekliği: dört köşenin ortalaması (eğimde gömülme/havada kalma azalır)
-function footY(x,z,r){
-  return (terrainH(x-r,z-r)+terrainH(x+r,z-r)+terrainH(x-r,z+r)+terrainH(x+r,z+r))/4;
-}
 function disposeObj(obj){
   obj.traverse(o=>{ if(o.geometry && !o.geometry.userData.keepTankGeometry) o.geometry.dispose(); if(o.material) { if(Array.isArray(o.material)) o.material.forEach(m=>m.dispose()); else o.material.dispose(); } });
 }
@@ -275,6 +272,96 @@ for(let i=-N;i<N;i++){
     obstacles.push({x:cx,z:cz,hw:w/2+5,hd:d/2+5,h:h+2});
   }
 }
+
+// --- Dekoratif GLB varliklari: agaclar, cit ve yol karosu (M1.zip) ---
+// Bunlar sadece gorsel sustur; mevcut hafif AABB carpisma sistemine dokunulmaz.
+(function(){
+  const decorLoader=new THREE.GLTFLoader();
+  const decorBase=(location.protocol==='file:' && location.pathname.includes('/android_asset/'))
+    ? 'file:///android_asset/models/'
+    : new URL('models/',location.href).href;
+  const decorFiles={
+    tree1:'araxhs-low-poly-5992.glb',
+    tree2:'araxhs-low-poly-6023.glb',
+    tree3:'araxhs-low-poly-6026.glb',
+    tree4:'araxhs-low-poly-6037.glb',
+    fence:'blendertimer-fence-10.glb',
+    path:'quaternius_cc0-path-1215.glb'
+  };
+  function loadDecorAsset(file){
+    return new Promise(resolve=>{
+      decorLoader.load(decorBase+file,gltf=>{
+        let mesh=null;
+        gltf.scene.traverse(o=>{ if(o.isMesh && !mesh) mesh=o; });
+        resolve(mesh);
+      },undefined,()=>resolve(null));
+    });
+  }
+  (async()=>{
+    const keys=Object.keys(decorFiles);
+    const results=await Promise.all(keys.map(k=>loadDecorAsset(decorFiles[k])));
+    const meshes={};
+    keys.forEach((k,idx)=>{ meshes[k]=results[idx]; });
+    const treeKeys=['tree1','tree2','tree3','tree4'].filter(k=>meshes[k]);
+    if(!treeKeys.length && !meshes.fence && !meshes.path) return;
+
+    for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
+      const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
+      const seed=(i*17+j*11+1000);
+      const w=36+((seed%3+3)%3)*3;
+      const d=36+(((seed*7)%3+3)%3)*3;
+      const margin=(BS-Math.max(w,d))/2;
+      if(margin<4) continue; // bina bloga cok yakinsa dekor eklenmez
+
+      // Blok kenarina kisa cit parcalari (bina ile sokak arasindaki bosluga)
+      if(meshes.fence){
+        const half=BS/2-2;
+        const fenceLen=1.2;
+        const sides=[[-1,0],[1,0],[0,-1],[0,1]];
+        for(let s=0;s<sides.length;s++){
+          const dx=sides[s][0], dz=sides[s][1];
+          const isHoriz=(dz===0);
+          const span=BS-6;
+          const count=Math.min(10,Math.max(2,Math.floor(span/fenceLen/3)));
+          for(let k=0;k<count;k++){
+            const t=(k+0.5)/count*span-span/2;
+            const fx = isHoriz ? cx+dx*half : cx+t;
+            const fz = isHoriz ? cz+t : cz+dz*half;
+            const seg=meshes.fence.clone();
+            seg.rotation.y = isHoriz ? Math.PI/2 : 0;
+            seg.position.set(fx, 0.25, fz);
+            scene.add(seg);
+          }
+        }
+      }
+      // Bina koselerine 1-2 agac
+      if(treeKeys.length){
+        const cornerCount=1+(Math.abs(seed)%2);
+        for(let t=0;t<cornerCount;t++){
+          const ang=(t/cornerCount)*Math.PI*2+Math.random()*0.5;
+          const r=Math.max(w,d)/2+margin*0.5;
+          const tx=cx+Math.cos(ang)*r;
+          const tz=cz+Math.sin(ang)*r;
+          const key=treeKeys[Math.floor(Math.random()*treeKeys.length)];
+          const tree=meshes[key].clone();
+          const sc=0.8+Math.random()*0.5;
+          tree.scale.setScalar(sc);
+          tree.rotation.y=Math.random()*Math.PI*2;
+          tree.position.set(tx,0.25,tz);
+          tree.castShadow=true;
+          scene.add(tree);
+        }
+      }
+      // Bina girisinde yol karosu
+      if(meshes.path){
+        const tile=meshes.path.clone();
+        tile.rotation.y=Math.random()*Math.PI*2;
+        tile.position.set(cx,0.25,cz+d/2+margin*0.4);
+        scene.add(tile);
+      }
+    }
+  })();
+})();
 
 // GLB tabanlı ışın taraması kaldırıldı. Statik çarpışmalar hafif AABB
 // kayıtlarından çözülür; moveBy ve hitObs mevcut tank kontrolünü kullanır.
