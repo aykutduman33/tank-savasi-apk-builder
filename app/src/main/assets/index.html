@@ -249,6 +249,7 @@ for(let i=-N;i<=N;i++){
 
 // Düşük poligonlu, sabit binalar. Aynı kayıt hem tank hem düşman hem mermi
 // kontrollerinde kullanılır; her binanın etrafında küçük güvenlik payı vardır.
+const cityBuildings=[];
 const buildingPalette=[0x827d70,0x777d78,0x958b7b,0x6f7778,0x8b8174];
 const roofMat=new THREE.MeshStandardMaterial({color:0x41494a,roughness:1});
 for(let i=-N;i<N;i++){
@@ -269,7 +270,9 @@ for(let i=-N;i<N;i++){
     const roof=new THREE.Mesh(new THREE.BoxGeometry(w+1.5,1.2,d+1.5),roofMat);
     roof.position.set(cx,h+0.6,cz);
     scene.add(roof);
-    obstacles.push({x:cx,z:cz,hw:w/2+5,hd:d/2+5,h:h+2});
+    const obstacle={x:cx,z:cz,hw:w/2+5,hd:d/2+5,h:h+2};
+    obstacles.push(obstacle);
+    cityBuildings.push({building,roof,obstacle,x:cx,z:cz,w,d});
   }
 }
 
@@ -286,14 +289,16 @@ for(let i=-N;i<N;i++){
     tree3:'araxhs-low-poly-6026.glb',
     tree4:'araxhs-low-poly-6037.glb',
     fence:'blendertimer-fence-10.glb',
-    path:'quaternius_cc0-path-1215.glb'
+    path:'quaternius_cc0-path-1215.glb',
+    fairyCottage:'pixellabs-fairy-cottage-5239-lowpoly.glb',
+    fantasyTreehouse:'pixellabs-fantasy-treehouse-5030-lowpoly.glb',
+    medievalWell:'pixellabs-medieval-well-5601-lowpoly.glb'
   };
   function loadDecorAsset(file){
     return new Promise(resolve=>{
       decorLoader.load(decorBase+file,gltf=>{
-        let mesh=null;
-        gltf.scene.traverse(o=>{ if(o.isMesh && !mesh) mesh=o; });
-        resolve(mesh);
+        // GLB sahnesinin tamamini koru; cok parcali modeller tek mesh'e indirgenmesin.
+        resolve(gltf.scene);
       },undefined,()=>resolve(null));
     });
   }
@@ -303,7 +308,47 @@ for(let i=-N;i<N;i++){
     const meshes={};
     keys.forEach((k,idx)=>{ meshes[k]=results[idx]; });
     const treeKeys=['tree1','tree2','tree3','tree4'].filter(k=>meshes[k]);
-    if(!treeKeys.length && !meshes.fence && !meshes.path) return;
+    if(!treeKeys.length && !meshes.fence && !meshes.path &&
+       !meshes.fairyCottage && !meshes.fantasyTreehouse && !meshes.medievalWell) return;
+
+    // Uc yeni yapiyi secili bina parsellerine yerlestir. Eski kutu bina kaldirilir;
+    // tank carpisma kaydi modelin taban olcusune gore guncellenir.
+    function replaceBuildingWithGLB(slot,template,maxFootprint){
+      if(!template || !slot) return;
+      const obj=template.clone(true);
+      obj.updateMatrixWorld(true);
+      const bounds=new THREE.Box3().setFromObject(obj);
+      const size=bounds.getSize(new THREE.Vector3());
+      const center=bounds.getCenter(new THREE.Vector3());
+      const footprint=Math.max(size.x,size.z);
+      if(!Number.isFinite(footprint) || footprint<0.001) return;
+      const scale=Math.min(maxFootprint/footprint,1.8);
+      obj.scale.setScalar(scale);
+      obj.position.set(
+        slot.x-center.x*scale,
+        0.25-bounds.min.y*scale,
+        slot.z-center.z*scale
+      );
+      obj.traverse(o=>{
+        if(o.isMesh){
+          o.castShadow=false;
+          o.receiveShadow=true;
+          if(o.material){
+            const mats=Array.isArray(o.material)?o.material:[o.material];
+            mats.forEach(m=>{ if(m) m.needsUpdate=true; });
+          }
+        }
+      });
+      if(slot.building.parent) slot.building.parent.remove(slot.building);
+      if(slot.roof.parent) slot.roof.parent.remove(slot.roof);
+      slot.obstacle.hw=Math.max(3,size.x*scale/2+3);
+      slot.obstacle.hd=Math.max(3,size.z*scale/2+3);
+      slot.obstacle.h=size.y*scale+3;
+      scene.add(obj);
+    }
+    replaceBuildingWithGLB(cityBuildings[13],meshes.fairyCottage,30);
+    replaceBuildingWithGLB(cityBuildings[46],meshes.fantasyTreehouse,30);
+    replaceBuildingWithGLB(cityBuildings[82],meshes.medievalWell,24);
 
     for(let i=-N;i<N;i++) for(let j=-N;j<N;j++){
       const cx=(i+0.5)*CELL, cz=(j+0.5)*CELL;
