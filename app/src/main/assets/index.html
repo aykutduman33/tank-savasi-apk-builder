@@ -96,9 +96,9 @@ let renderDpr=Math.min(maxRenderDpr,1.15);
 renderer.setPixelRatio(renderDpr);
 renderer.setSize(W,H);
 // Three.js r128 renk Ã§Ä±ktÄ±sÄ± ve ton eÅleme: daha dengeli PBR gÃ¶rÃ¼nÃ¼mÃ¼.
-renderer.outputEncoding=THREE.LinearEncoding;
+renderer.outputEncoding=THREE.sRGBEncoding;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure=1.0;
+renderer.toneMappingExposure=1.05;
 // Mobil cihazlarda GPU yÃ¼kÃ¼nÃ¼ azaltmak iÃ§in gerÃ§ek zamanlÄ± gÃ¶lgeler kapalÄ±.
 renderer.shadowMap.enabled=false;
 document.getElementById('stage').prepend(renderer.domElement);
@@ -309,6 +309,22 @@ for(let i=-N;i<N;i++){
         const url=decorBases[attempt++]+file;
         decorLoader.load(url,gltf=>{
           // GLB sahnesinin tamamini koru; cok parcali modeller tek mesh'e indirgenmesin.
+          // Mobil GPU icin dusuk maliyetli doku netligi: anisotropi en fazla 4x.
+          const maxAniso=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+          gltf.scene.traverse(node=>{
+            if(!node.isMesh || !node.material) return;
+            const materials=Array.isArray(node.material)?node.material:[node.material];
+            materials.forEach(material=>{
+              if(!material) return;
+              ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','bumpMap','alphaMap'].forEach(key=>{
+                const texture=material[key];
+                if(texture && texture.isTexture && texture.anisotropy<maxAniso){
+                  texture.anisotropy=maxAniso;
+                  texture.needsUpdate=true;
+                }
+              });
+            });
+          });
           console.info('[CleanMap] GLB yuklendi:',file,url);
           resolve(gltf.scene);
         },undefined,()=>next());
@@ -336,7 +352,7 @@ for(let i=-N;i<N;i++){
       const center=bounds.getCenter(new THREE.Vector3());
       const footprint=Math.max(size.x,size.z);
       if(!Number.isFinite(footprint) || footprint<0.001) return;
-      const scale=maxFootprint/footprint; // GLB yapilari hedef bina genisligine normalize edilir; kucuk modellerde 1.8 siniri uygulanmaz.
+      const scale=Math.min(maxFootprint/footprint,1.8);
       obj.scale.setScalar(scale);
       obj.position.set(
         slot.x-center.x*scale,
